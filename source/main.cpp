@@ -6,9 +6,9 @@
  * Let's Sing 2026 (base 0100EE4020D18000 + update v131072, build id 1C344DD17322D4FA3E8F50063340C7D0):
  * skip a long intro and the wait after the last note. In a normal game (InGameClassic) or a Feat game (InGameFeat);
  * never Fest/online or Career:
- *   - pressing ZR or ZL (SL/SR on a single Joy-Con) while more than 6 s are left before the first note jumps to 3 s
+ *   - pressing ZR or ZL (SL/SR on a single Joy-Con) while more than 3.5 s are left before the first note jumps to 3 s
  *     before it;
- *   - holding one of them for 3 s after the last note jumps to 1 s before the end of the song: the game then ends
+ *   - holding one of them for 1.5 s after the last note jumps to 1 s before the end of the song: the game then ends
  *     the song itself (results and saved score as always).
  * The jumps use the game's own InGameSimple.SetTime, which moves the audio and the video; the lyrics follow the audio.
  * InGameFeat has no UpdateVx of its own (it runs InGameSimple's) and InGameClassic's does not call InGameSimple's,
@@ -80,9 +80,9 @@ namespace offsets {
     constexpr ptrdiff_t KaraokeObject_EndTime = 0x14;
 }
 
-constexpr float MIN_LEFT = 6.0f;   // seconds before the first note for the skip to be allowed
+constexpr float MIN_LEFT = 3.5f;   // seconds before the first note for the skip to be allowed: half a second more than where it lands (v6; was 6)
 constexpr float LEAD_IN = 3.0f;    // land this many seconds before the first note
-constexpr float END_HOLD = 3.0f;   // seconds the button must stay held after the last note to end the song
+constexpr float END_HOLD = 1.5f;   // seconds the button must stay held after the last note to end the song (v6; was 3)
 constexpr float END_AFTER = 0.5f;  // the hold only counts this long after the last note ended
 constexpr float END_LEAD = 1.0f;   // land this many seconds before the end of the song
 constexpr float END_MIN = 2.0f;    // with less than this left the song is ending anyway
@@ -490,11 +490,289 @@ HOOK_DEFINE_TRAMPOLINE(SimpleUpdate) {
     }
 };
 
+/*
+ * Microphones (v6): up to four USB microphones (the game alone takes two). Splitting a two-input adapter (SingStar's USB
+ * adapter in SingStar mode) into two players was tried in v5 and is off (see SplitInputs): the console mixes both inputs.
+ *   - The game creates at most two FMOD microphones: MicrophoneManager's constructor sets MaxMicrophones (+0x20) to 2
+ *     (main+0x4597460, mov w8, #2). That instruction becomes mov w8, #4 (checked against the original word first).
+ *   - FMOD (fmod_output_nnaudio.cpp) lists the inputs with nn::audio::ListAudioIns and records each one in stereo, and the
+ *     game averages the two channels into one voice (MicrophoneFmod.Update): two singers on one adapter are one player.
+ *     With SplitInputs on, the SDK's AudioIn calls are hooked: every USB input ("uac...") is listed twice, as itself
+ *     (its left channel) and as "<name>#R" (its right channel). Both open the same USB input once; each buffer it records is handed to each of the two
+ *     with its own channel in both halves, so the game's average is that one voice. FMOD and the game see two microphones,
+ *     and "hold a note to join" assigns the players as usual, the first singer first.
+ *   - A microphone that gives the same signal on both channels (a mono microphone) leaves its "#R" twin silent: it never
+ *     takes a player.
+ * Other inputs (the console's headset jack) go to the SDK untouched.
+ */
+namespace nn::audio {
+    struct AudioIn;          // the SDK's own object; FMOD keeps it at the start of a 0x220-byte block (its buffers from +0x170)
+    struct AudioInBuffer;
+    struct AudioInInfo { char name[256]; };
+    struct AudioInParameter { s32 sampleRate; s32 channelCount; s32 reserved[2]; };
+    enum SampleFormat : s32 {};
+    int ListAudioIns(AudioInInfo *, int);
+    void InitializeAudioInParameter(AudioInParameter *);
+    Result OpenAudioIn(AudioIn *, const char *, const AudioInParameter &);
+    Result StartAudioIn(AudioIn *);
+    void StopAudioIn(AudioIn *);
+    void CloseAudioIn(AudioIn *);
+    bool AppendAudioInBuffer(AudioIn *, AudioInBuffer *);
+    AudioInBuffer *GetReleasedAudioInBuffer(AudioIn *);
+    int GetAudioInSampleRate(const AudioIn *);
+    int GetAudioInChannelCount(const AudioIn *);
+    SampleFormat GetAudioInSampleFormat(const AudioIn *);
+    void SetAudioInBufferInfo(AudioInBuffer *, void *, size_t, size_t);
+    void *GetAudioInBufferDataPointer(const AudioInBuffer *);
+}
+
+namespace mics {
+    constexpr uintptr_t MaxMicrophonesInst = 0x4597460;   // MicrophoneManager..ctor: mov w8, #2; str w8, [x19, #0x20]
+    constexpr u32 MovW8_2 = 0x52800048, MovW8_4 = 0x52800088;
+
+    // Splitting is off: tested on a Switch with SingStar's adapter (2026-12-01), the console's audio service already mixes the two
+    // inputs into both channels (the blue microphone was heard on the red one's player, softer; the right channel came identical,
+    // so its twin stayed silent). Only the four-microphone limit is in use; the splitting code stays for a console that keeps them apart.
+    constexpr bool SplitInputs = false;
+    constexpr int RealMax = 2, VirtMax = 4, Queue = 16, Frames = 512;   // FMOD's buffers: 512 stereo frames (2048 bytes)
+    constexpr size_t BufBytes = Frames * 4;
+
+    struct Real {
+        bool open, started;
+        bool stereo;                       // its two channels have differed at least once
+        char name[256];
+        alignas(16) u8 ain[0x200];         // the SDK's AudioIn (FMOD's block keeps it under 0x170 bytes)
+        alignas(16) u8 buf[4][0x40];       // AudioInBuffer, the SDK's layout (+8 data, +0x10 size, +0x18 data size)
+    };
+    struct Virt {
+        nn::audio::AudioIn *guest;         // FMOD's AudioIn for this microphone
+        int real, chan;                    // the USB input it records from, 0 = left, 1 = right
+        bool started;
+        nn::audio::AudioInBuffer *q[Queue]; int qh, qt;     // appended by FMOD, to fill
+        nn::audio::AudioInBuffer *rel[Queue]; int rh, rt;   // filled, for FMOD
+    };
+    static Real s_Real[RealMax];
+    alignas(0x1000) static u8 s_RealMem[RealMax][4][0x1000];
+    static Virt s_Virt[VirtMax];
+    static int s_Lock;
+
+    struct Guard {
+        Guard() { while (__atomic_exchange_n(&s_Lock, 1, __ATOMIC_ACQUIRE)) {} }
+        ~Guard() { __atomic_store_n(&s_Lock, 0, __ATOMIC_RELEASE); }
+    };
+
+    static bool IsUsb(const char *n) { return (n[0] == 'u' || n[0] == 'U') && (n[1] == 'a' || n[1] == 'A') && (n[2] == 'c' || n[2] == 'C'); }
+    static bool IsRight(const char *n) { size_t l = strlen(n); return l > 2 && n[l - 2] == '#' && n[l - 1] == 'R'; }
+    static Virt *VirtOf(const nn::audio::AudioIn *a) {
+        for (auto &v : s_Virt) if (v.guest == a) return &v;
+        return nullptr;
+    }
+}
+
+HOOK_DEFINE_TRAMPOLINE(MicList) {
+    static int Callback(nn::audio::AudioInInfo *info, int n) {
+        static nn::audio::AudioInInfo real[8];
+        int count = Orig(real, 8), out = 0;
+        for (int i = 0; i < count && out < n; i++) {
+            info[out++] = real[i];
+            if (mics::SplitInputs && mics::IsUsb(real[i].name) && out < n) {
+                info[out] = real[i];
+                size_t l = strlen(info[out].name);
+                if (l + 2 < sizeof info[out].name) { info[out].name[l] = '#'; info[out].name[l + 1] = 'R'; info[out].name[l + 2] = 0; out++; }
+            }
+        }
+        return out;
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(MicOpen) {
+    static Result Callback(nn::audio::AudioIn *a, const char *name, const nn::audio::AudioInParameter &p) {
+        if (!mics::SplitInputs || !name || !(mics::IsUsb(name))) return Orig(a, name, p);
+        char base[256];
+        size_t nl = strnlen(name, sizeof base - 1); memcpy(base, name, nl); base[nl] = 0;
+        int chan = mics::IsRight(base) ? 1 : 0;
+        if (chan) base[strlen(base) - 2] = 0;
+        mics::Guard g;
+        int r = -1;
+        for (int i = 0; i < mics::RealMax; i++) if (mics::s_Real[i].open && !strcmp(mics::s_Real[i].name, base)) r = i;
+        if (r < 0) {
+            for (int i = 0; i < mics::RealMax; i++) if (!mics::s_Real[i].open) { r = i; break; }
+            if (r < 0) return Orig(a, name, p);
+            auto &R = mics::s_Real[r];
+            memset(&R, 0, sizeof R);
+            memcpy(R.name, base, strlen(base) + 1);
+            nn::audio::AudioInParameter rp;
+            nn::audio::InitializeAudioInParameter(&rp);
+            rp.sampleRate = 48000;
+            Result rc = Orig(reinterpret_cast<nn::audio::AudioIn *>(R.ain), base, rp);
+            if (rc) return rc;
+            for (int b = 0; b < 4; b++)
+                nn::audio::SetAudioInBufferInfo(reinterpret_cast<nn::audio::AudioInBuffer *>(R.buf[b]), mics::s_RealMem[r][b], 0x1000, mics::BufBytes);
+            R.open = true;
+        }
+        for (auto &v : mics::s_Virt) if (!v.guest) {
+            memset(&v, 0, sizeof v);
+            v.guest = a; v.real = r; v.chan = chan;
+            return 0;
+        }
+        return Orig(a, name, p);   // more than four microphones: the SDK answers
+    }
+};
+
+namespace mics {
+    // The USB input's recorded buffers, each one handed to every started microphone of that input with its own channel
+    static void Pump(int r);
+}
+HOOK_DEFINE_TRAMPOLINE(MicAppend) {
+    static bool Callback(nn::audio::AudioIn *a, nn::audio::AudioInBuffer *b) {
+        mics::Virt *v;
+        {
+            mics::Guard g;
+            v = mics::VirtOf(a);
+            if (v) {
+                if (v->qt - v->qh >= mics::Queue) return false;
+                v->q[v->qt++ % mics::Queue] = b;
+                return true;
+            }
+        }
+        return Orig(a, b);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(MicReleased) {
+    static nn::audio::AudioInBuffer *Callback(nn::audio::AudioIn *a) {
+        {
+            mics::Guard g;
+            mics::Virt *v = mics::VirtOf(a);
+            if (v) {
+                mics::Pump(v->real);
+                if (v->rh == v->rt) return nullptr;
+                return v->rel[v->rh++ % mics::Queue];
+            }
+        }
+        return Orig(a);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(MicStart) {
+    static Result Callback(nn::audio::AudioIn *a) {
+        mics::Guard g;
+        mics::Virt *v = mics::VirtOf(a);
+        if (!v) return Orig(a);
+        auto &R = mics::s_Real[v->real];
+        if (!R.started) {
+            for (int b = 0; b < 4; b++) MicAppend::Orig(reinterpret_cast<nn::audio::AudioIn *>(R.ain), reinterpret_cast<nn::audio::AudioInBuffer *>(R.buf[b]));   // the SDK's own (the hook would take the lock again)
+            Result rc = Orig(reinterpret_cast<nn::audio::AudioIn *>(R.ain));
+            if (rc) return rc;
+            R.started = true;
+        }
+        v->started = true;
+        return 0;
+    }
+};
+
+void mics::Pump(int r) {
+    auto &R = s_Real[r];
+    if (!R.started) return;
+    for (int guard = 0; guard < 8; guard++) {
+        nn::audio::AudioInBuffer *b = MicReleased::Orig(reinterpret_cast<nn::audio::AudioIn *>(R.ain));
+        if (!b) return;
+        const s16 *src = static_cast<const s16 *>(nn::audio::GetAudioInBufferDataPointer(b));
+        if (!R.stereo) for (int i = 0; i < Frames && src; i++) if (src[2 * i] != src[2 * i + 1]) { R.stereo = true; break; }
+        for (auto &v : s_Virt) {
+            if (!v.guest || v.real != r || !v.started || v.qh == v.qt) continue;
+            nn::audio::AudioInBuffer *d = v.q[v.qh++ % Queue];
+            s16 *dst = static_cast<s16 *>(nn::audio::GetAudioInBufferDataPointer(d));
+            size_t want = *reinterpret_cast<const u64 *>(reinterpret_cast<const u8 *>(d) + 0x18);
+            int n = (int)(want / 4); if (n > Frames) n = Frames;
+            bool silent = v.chan == 1 && !R.stereo;   // a mono microphone: its right twin never sings
+            for (int i = 0; i < n && dst; i++) { s16 s = silent || !src ? 0 : src[2 * i + v.chan]; dst[2 * i] = s; dst[2 * i + 1] = s; }
+            if (v.rt - v.rh < Queue) v.rel[v.rt++ % Queue] = d;
+        }
+        MicAppend::Orig(reinterpret_cast<nn::audio::AudioIn *>(R.ain), b);
+    }
+}
+
+HOOK_DEFINE_TRAMPOLINE(MicStop) {
+    static void Callback(nn::audio::AudioIn *a) {
+        {
+            mics::Guard g;
+            mics::Virt *v = mics::VirtOf(a);
+            if (v) {
+                v->started = false;
+                while (v->qh != v->qt && v->rt - v->rh < mics::Queue) v->rel[v->rt++ % mics::Queue] = v->q[v->qh++ % mics::Queue];   // given back, as the SDK does
+                auto &R = mics::s_Real[v->real];
+                bool any = false;
+                for (auto &o : mics::s_Virt) if (o.guest && o.real == v->real && o.started) any = true;
+                if (!any && R.started) { Orig(reinterpret_cast<nn::audio::AudioIn *>(R.ain)); R.started = false; }
+                return;
+            }
+        }
+        Orig(a);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(MicClose) {
+    static void Callback(nn::audio::AudioIn *a) {
+        {
+            mics::Guard g;
+            mics::Virt *v = mics::VirtOf(a);
+            if (v) {
+                int r = v->real;
+                memset(v, 0, sizeof *v);
+                bool any = false;
+                for (auto &o : mics::s_Virt) if (o.guest && o.real == r) any = true;
+                auto &R = mics::s_Real[r];
+                if (!any && R.open) {
+                    if (R.started) { MicStop::Orig(reinterpret_cast<nn::audio::AudioIn *>(R.ain)); R.started = false; }
+                    Orig(reinterpret_cast<nn::audio::AudioIn *>(R.ain));
+                    R.open = false;
+                }
+                return;
+            }
+        }
+        Orig(a);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(MicRate) {
+    static int Callback(const nn::audio::AudioIn *a) { { mics::Guard g; if (mics::VirtOf(a)) return 48000; } return Orig(a); }
+};
+HOOK_DEFINE_TRAMPOLINE(MicChannels) {
+    static int Callback(const nn::audio::AudioIn *a) { { mics::Guard g; if (mics::VirtOf(a)) return 2; } return Orig(a); }
+};
+HOOK_DEFINE_TRAMPOLINE(MicFormat) {
+    static nn::audio::SampleFormat Callback(const nn::audio::AudioIn *a) {
+        { mics::Guard g; if (mics::VirtOf(a)) return static_cast<nn::audio::SampleFormat>(2); }   // PCM16
+        return Orig(a);
+    }
+};
+
+static void InstallMicrophones() {
+    // four microphones instead of two, only on this build (the original instruction must be there)
+    uintptr_t at = exl::util::modules::GetTargetOffset(mics::MaxMicrophonesInst);
+    if (*reinterpret_cast<const u32 *>(at) == mics::MovW8_2) {
+        exl::patch::CodePatcher p(mics::MaxMicrophonesInst);
+        p.WriteInst(exl::armv8::InstBitSet(mics::MovW8_4));
+    }
+    MicList::InstallAtFuncPtr(&nn::audio::ListAudioIns);
+    MicOpen::InstallAtFuncPtr(static_cast<Result (*)(nn::audio::AudioIn *, const char *, const nn::audio::AudioInParameter &)>(&nn::audio::OpenAudioIn));
+    MicStart::InstallAtFuncPtr(&nn::audio::StartAudioIn);
+    MicAppend::InstallAtFuncPtr(&nn::audio::AppendAudioInBuffer);
+    MicReleased::InstallAtFuncPtr(&nn::audio::GetReleasedAudioInBuffer);
+    MicStop::InstallAtFuncPtr(&nn::audio::StopAudioIn);
+    MicClose::InstallAtFuncPtr(&nn::audio::CloseAudioIn);
+    MicRate::InstallAtFuncPtr(&nn::audio::GetAudioInSampleRate);
+    MicChannels::InstallAtFuncPtr(&nn::audio::GetAudioInChannelCount);
+    MicFormat::InstallAtFuncPtr(&nn::audio::GetAudioInSampleFormat);
+}
+
 extern "C" void exl_main(void *x0, void *x1) {
     exl::hook::Initialize();
     ClassicUpdate::InstallAtOffset(offsets::InGameClassic_UpdateVx);
     SimpleUpdate::InstallAtOffset(offsets::InGameSimple_UpdateVx);
     SongsScreenUpdate::InstallAtOffset(offsets::SongsScreen_UpdateVx);
+    InstallMicrophones();
 }
 
 extern "C" NORETURN void exl_exception_entry() {

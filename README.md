@@ -1,12 +1,14 @@
 # Let's Sing 2026: canción aleatoria, saltar el intro y saltar el final
 
-Mod para **Let's Sing 2026** (Nintendo Switch, Atmosphère). Añade tres cosas al juego, todas con **ZL y ZR**:
+Mod para **Let's Sing 2026** (Nintendo Switch, Atmosphère). Añade tres cosas al juego, todas con **ZL y ZR**, y sube
+el límite de micrófonos USB de 2 a 4:
 
 | Qué | Dónde | Cómo |
 |---|---|---|
 | **Canción aleatoria** | En la lista de canciones | Pulsar **ZL y ZR a la vez** |
 | **Saltar el intro** | Durante el intro de una canción | **Pulsar** ZR o ZL (SL/SR en un Joy-Con suelto) |
-| **Saltar el final** | Cuando ya no quedan notas y el video sigue | **Mantener** ZR o ZL 3 segundos |
+| **Saltar el final** | Cuando ya no quedan notas y el video sigue | **Mantener** ZR o ZL 1,5 segundos |
+| **Hasta 4 micrófonos USB** | Selección de jugadores | Conectarlos (el juego solo admite 2) |
 
 Funciona en la partida normal (**Classic**) y en **Feat**, con las canciones oficiales, las de los DLC y las añadidas
 con [Let's Sing UltraStar Converter](https://github.com/leleletus/ultrastar2singIt). Nunca en los modos online (Fest)
@@ -41,18 +43,34 @@ De dónde sale la canción depende de cómo esté ordenada la lista:
 
 Durante el intro de una canción, **pulsar** ZR o ZL salta a 3 s antes de la primera nota.
 
-- Solo si faltan más de 6 s para la primera nota (en canciones con intro corto no hace nada).
+- Solo si faltan más de 3,5 s para la primera nota, es decir, si el salto adelanta al menos medio segundo (en canciones
+  con intro muy corto no hace nada).
 - Se puede volver a usar al reintentar la canción. Un botón que ya estaba pulsado al empezar la canción no cuenta.
 
 ## Saltar el final
 
-Cuando ya no quedan notas y el video sigue, **mantener** ZR o ZL 3 s salta a 1 s antes del final. La canción termina
+Cuando ya no quedan notas y el video sigue, **mantener** ZR o ZL 1,5 s salta a 1 s antes del final. La canción termina
 como siempre: pantalla de resultados y puntuación guardada.
 
 - Solo después de la última nota de todas las voces y si quedan más de 2 s de canción. A mitad de canción, mantener
   el botón no hace nada.
-- Hay que mantener el botón 3 s seguidos, para que no pase sin querer; al soltarlo, la cuenta empieza de nuevo. Los
-  3 s se cuentan con el reloj de la canción y no hay aviso en pantalla: contando deprisa se suelta antes de tiempo.
+- Basta uno de los dos botones, ZL o ZR. Hay que mantenerlo 1,5 s seguidos, para que no pase sin querer; al soltarlo,
+  la cuenta empieza de nuevo. Se cuenta con el reloj de la canción y no hay aviso en pantalla.
+- La cuenta empieza medio segundo después de la última nota: mantener el botón antes de que termine la letra no hace
+  nada.
+
+## Hasta 4 micrófonos USB
+
+El juego crea como mucho 2 micrófonos aunque haya más conectados. El mod sube ese límite a 4, los mismos huecos que
+tiene la selección de jugadores: con 3 o 4 micrófonos USB (o un hub con varios) cada uno puede ser un jugador. Los
+jugadores se asignan como siempre: el primero que canta es el jugador 1.
+
+- Un adaptador SingStar con dos micrófonos cuenta como **un** micrófono: la propia consola mezcla sus dos entradas
+  antes de que lleguen al juego (probado en la v5), así que los dos cantantes suman como un solo jugador. Para dos
+  jugadores hacen falta dos micrófonos o adaptadores USB.
+- Con 1 o 2 micrófonos no cambia nada.
+
+## Cómo funcionan los saltos
 
 Los saltos usan la función del propio juego para moverse en la canción (`InGameSimple.SetTime`): audio, video y
 letra saltan juntos. La canción aleatoria hace lo mismo que el juego al elegir una portada con A.
@@ -81,6 +99,7 @@ Probado en una consola real con Atmosphère:
 | v2 | 2026-11-12 | saltar el intro y el final, en Classic y en Feat; mantener el botón a mitad de canción no hace nada |
 | v3 | 2026-11-15 | canción aleatoria en Favoritas |
 | v4 | 2026-11-15 | canción aleatoria repetida muchas veces desde la misma fila: no se sale de la fila. Sin confirmar todavía: la canción aleatoria en Feat (por el código del juego, es el mismo camino que en Classic) |
+| v5 | 2026-12-01 | separar los dos micrófonos de un adaptador SingStar: la consola ya los entrega mezclados, se descartó |
 
 ### Cómo saber qué versión tienes
 
@@ -97,7 +116,7 @@ usándolo. Cómo adaptarlo a otra versión: [Adaptarlo a otra versión](#adaptar
 
 ## Instalar / quitar
 
-1. Descarga `letssing2026_saltar_intro_v4.zip` de [Releases](../../releases).
+1. Descarga `letssing2026_saltar_intro_v6.zip` de [Releases](../../releases).
 2. Descomprímelo en la raíz de la SD. Quedan estos dos archivos:
    ```
    sd:/atmosphere/contents/0100EE4020D18000/exefs/subsdk9
@@ -168,6 +187,8 @@ Los nombres de las funciones no cambian entre versiones, pero sus direcciones s�
    puestos de `set_CurrentGameSong` y `GoTo` en la tabla virtual de `GameManager` (`Slot` en `dump.cs`: 0x138 +
    16 × puesto) y, desensamblando, la casilla del texto `"PlayerSelection4P"`, la función que inicializa esas
    casillas y la barrera de escritura (las tres se ven en `SongsScreen.UpdateVx`, donde el juego elige la canción).
+   Para los micrófonos: la instrucción `mov w8, #2` del constructor de `MicrophoneManager` que fija `MaxMicrophones`
+   (`mics::MaxMicrophonesInst`); el mod solo la cambia si encuentra la original, así que en otra versión no toca nada.
 3. Rehaz `main.npdm` con el de la versión nueva (ver arriba). Actualiza el build ID y la versión en este README.
 
 ## Pendiente
@@ -183,6 +204,8 @@ Los nombres de las funciones no cambian entre versiones, pero sus direcciones s�
 | v2 (2026-11-12) | Let's Sing 2026 v131072 | También en Feat. Mantener ZR/ZL 3 s después de la última nota → 1 s antes del final (resultados y puntuación como siempre) |
 | v3 (2026-11-15) | Let's Sing 2026 v131072 | ZL+ZR en la lista de canciones → canción al azar de la fila donde está el cursor |
 | v4 (2026-11-15) | Let's Sing 2026 v131072 | La canción al azar sale de la fila actual en Recomendadas, Idioma, Año, Tema y Género, y de toda la lista en Título, Artista y Favoritas. Al repetir con B y ZL+ZR sigue en la misma fila aunque el juego mueva el cursor |
+| v5 (2026-12-01, sin publicar) | Let's Sing 2026 v131072 | Prueba: hasta 4 micrófonos USB y los dos micrófonos de un adaptador SingStar como dos jugadores. La separación no funciona en la consola (mezcla las dos entradas) |
+| v6 (2026-12-01) | Let's Sing 2026 v131072 | Hasta 4 micrófonos USB (el juego solo admitía 2), sin la separación de la v5. Saltar el final: mantener ZL o ZR 1,5 s (antes 3 s), solo después de la última nota. Saltar el intro: permitido si faltan más de 3,5 s para la primera nota (antes 6 s); sigue llevando a 3 s antes de ella |
 
 ## Licencia
 
@@ -194,8 +217,10 @@ GPL-2.0, igual que exlaunch, en el que se basa (ver `LICENSE`).
 and ZR together to start a random song as if it had been chosen with A; B comes back to the list and ZL+ZR gives
 another one. It is taken from the row the cursor is in when the list is ordered by Recommended, Language, Year,
 Theme or Genre, and from the whole list in Title, Artist and Favorites. **Skip the intro:** press ZR/ZL (SL/SR on a
-single Joy-Con) during a song's intro to jump to 3 s before the first note. **Skip the end:** hold it for 3 s after
-the last note to jump to 1 s before the end (results and score as usual). Classic and Feat modes; never online
+single Joy-Con) during a song's intro to jump to 3 s before the first note (only when more than 3.5 s are left).
+**Skip the end:** hold ZL or ZR for 1.5 s after the last note to jump to 1 s before the end (results and score as
+usual). **Up to 4 USB microphones:** the game alone takes 2. A SingStar adapter with two microphones counts as one,
+because the console mixes both inputs. Classic and Feat modes; never online
 (Fest) or Career. **Only for update v131072 (version 0.2.0), build ID `1C344DD17322D4FA3E8F50063340C7D0`**. Install:
 unzip the release to the root of the SD card. Remove: delete `atmosphere/contents/0100EE4020D18000`. Build:
 `./build.sh` (devkitPro). GPL-2.0.
