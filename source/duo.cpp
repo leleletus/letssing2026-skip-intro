@@ -719,6 +719,7 @@ bool HoldStart(void *ingame) {
     s_held = ingame;
     s_held_since = LocalMs();
     s_friend_ms = -1;
+    remote::SongStarting();
     s_paused = false;
     s_remote_pause_at = 0;
     s_remote_resume_at = 0;
@@ -826,7 +827,7 @@ bool Held(void *ingame) {
 }
 
 void Frame(void *ingame, StartSongFn start_song, u64 buttons) {
-    if (!s_enabled || !ingame) {
+    if (!ingame || (!s_enabled && s_held != ingame)) {
         return;
     }
     long long now = LocalMs();
@@ -834,9 +835,15 @@ void Frame(void *ingame, StartSongFn start_song, u64 buttons) {
         bool combo = (buttons & BUTTON_ZL) && (buttons & BUTTON_ZR);
         bool pressed = combo && !s_combo_was;
         s_combo_was = combo;
+        static bool plus_was = true;
+        bool plus = (buttons & (1ull << 10)) != 0;   // +: the game cannot pause a held song (its Update waits too)
+        bool plus_pressed = plus && !plus_was;
+        plus_was = plus;
         const char *why = nullptr;
         long long go = s_go_at;
-        if (!s_connected) {
+        if (!s_enabled) {
+            why = "sin sala: la app la quitó";
+        } else if (!s_connected) {
             why = "sin servidor";
         } else if (s_song_out) {
             why = "sola: la sala canta otra canción";
@@ -844,9 +851,9 @@ void Frame(void *ingame, StartSongFn start_song, u64 buttons) {
             why = "salida de la sala";
         } else if (pressed && s_host) {
             Queue("{\"t\":\"start\"}");   // the room answers with "go" for everyone
-        } else if (pressed) {
+        } else if (pressed || plus_pressed) {
             Queue("{\"t\":\"leave\"}");
-            why = "sola, fuera de la sala";
+            why = plus_pressed ? "sola: + mientras esperaba" : "sola, fuera de la sala";
         } else if (now - s_held_since > HOLD_MAX_MS) {
             why = "demasiada espera";
         }

@@ -305,6 +305,9 @@ namespace {
         long long next = net::NowMs();
         for (;;) {
             long long now = net::NowMs();
+            static long long prev_loop = now;
+            long long loop_dt = now - prev_loop;
+            prev_loop = now;
             char code[16] = "";
             int port = 0;
             bool ready = companion::Info(code, sizeof code, &port) && port > 0;
@@ -378,7 +381,14 @@ namespace {
                 }
                 if (m.state == 2) {
                     // audio only to be assigned or once assigned: an unassigned microphone is never read by the game
-                    if (m.mic_on && (m.player >= 0 || now < m.sing_until)) SendAudio(m, now);
+                    // the singing that gets it assigned only while the player selection really runs: assigned while
+                    // the song scene is being built, the game had a player without a piano roll and closed (Switch,
+                    // InGameClassic.PreAwake → PianoRollController.NotifyPlayerNote, 2026-12-09)
+                    bool selecting = now - s_last_select < 250;
+                    if (m.player < 0 && !selecting && now < m.sing_until) {
+                        m.sing_until = m.sing_until + loop_dt;   // a popup stopped the screen: its turn waits
+                    }
+                    if (m.mic_on && (m.player >= 0 || (now < m.sing_until && selecting))) SendAudio(m, now);
                     if (now - m.last_keep >= 1000) {
                         u8 v[4];
                         Put32(v, (u32)(now & 0x7FFFFFFF));
@@ -409,6 +419,12 @@ namespace {
         } else {
             Log("[remoto] no se pudo crear el hilo de los teléfonos virtuales");
         }
+    }
+}
+
+void SongStarting() {
+    for (auto &m : s_mics) {
+        if (m.player < 0) m.sing_until = 0;   // nobody gets assigned once the song scene is being built
     }
 }
 
