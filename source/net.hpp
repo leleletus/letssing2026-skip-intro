@@ -16,6 +16,8 @@ namespace nn::socket {
     int InetAton(const char *text, ::in_addr *out);
     int Poll(::pollfd *fds, unsigned long count, int timeout_ms);
     int GetLastError();
+    enum class FcntlCommand : int {};
+    int Fcntl(int fd, FcntlCommand cmd, ...);   // the one the game imports (nn::socket::FcntlCommand)
     int Bind(int fd, const ::sockaddr *address, unsigned int length);
     long RecvFrom(int fd, void *buffer, unsigned long length, int flags, ::sockaddr *from, unsigned int *from_length);
     long SendTo(int fd, const void *buffer, unsigned long length, int flags, const ::sockaddr *to, unsigned int to_length);
@@ -43,6 +45,24 @@ namespace net {
 
     inline SockAddrIn Addr(u32 addr_be, int port) {
         return SockAddrIn{ sizeof(SockAddrIn), (u8)AF_INET, Htons(port), addr_be, {} };
+    }
+
+    /* connect() with a time limit: without internet the packets vanish and a plain connect waits a minute or two,
+       deaf to a new room from the phone. F_GETFL 3, F_SETFL 4, POLLOUT 4. Non-blocking is 4 in FreeBSD's numbering and
+       0x800 in Linux's (nn::socket's newer API): both bits are set, the other one means nothing for F_SETFL. */
+    inline int ConnectTimeout(int fd, const void *address, unsigned int length, int timeout_ms) {
+        using C = nn::socket::FcntlCommand;
+        int flags = nn::socket::Fcntl(fd, C(3));
+        if (flags < 0) return nn::socket::Connect(fd, reinterpret_cast<const ::sockaddr *>(address), length);
+        nn::socket::Fcntl(fd, C(4), flags | 4 | 0x800);
+        int rc = nn::socket::Connect(fd, reinterpret_cast<const ::sockaddr *>(address), length);
+        if (rc < 0) {
+            PollFd pf = { fd, 4, 0 };
+            int n = nn::socket::Poll(reinterpret_cast<::pollfd *>(&pf), 1, timeout_ms);
+            rc = (n > 0 && (pf.revents & 4) && !(pf.revents & (8 | 16))) ? 0 : -1;   // POLLERR 8, POLLHUP 16
+        }
+        nn::socket::Fcntl(fd, C(4), flags);
+        return rc;
     }
 
     inline long long NowMs() {

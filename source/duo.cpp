@@ -412,7 +412,7 @@ namespace {
             s_enabled = true;
             int fd = nn::socket::Socket(2, 1, 0);   // AF_INET, SOCK_STREAM
             SockAddrIn sa = { sizeof(SockAddrIn), 2, (u16)((cfg.port >> 8) | (cfg.port << 8)), addr, {} };
-            int rc = fd < 0 ? -1 : nn::socket::Connect(fd, reinterpret_cast<const ::sockaddr *>(&sa), sizeof sa);
+            int rc = fd < 0 ? -1 : net::ConnectTimeout(fd, &sa, sizeof sa, 5000);
             if (rc < 0) {
                 if (attempt % 10 == 0) {
                     Log("[duo] sin servidor (socket %d, connect %d, error %d); reintento cada 3 s", fd, rc, nn::socket::GetLastError());
@@ -431,7 +431,14 @@ namespace {
             Log("[duo] servidor %s:%d, sala %s", cfg.server, cfg.port, cfg.code);
             long long last_ping = 0;
             long long last_beat = 0;
+            long long last_rx = LocalMs();
             for (;;) {
+                if (LocalMs() - last_rx >= 15000) {
+                    // the server answers every ping: 15 s of silence is a connection that died without closing
+                    // (Wi-Fi or internet gone); a new one finds the room again
+                    Log("[duo] el servidor no contesta hace 15 s: reconectando");
+                    break;
+                }
                 if (LocalMs() - last_beat >= 15000) {   // heartbeat in the log: the thread is alive
                     last_beat = LocalMs();
                     Log("[duo] red viva (sala %s, %s)", cfg.code, s_in_room ? "dentro" : "entrando");
@@ -461,6 +468,7 @@ namespace {
                     if (r <= 0) {
                         break;
                     }
+                    last_rx = LocalMs();
                     in_len += r;
                     in[in_len] = 0;
                     char *start = in, *nl;
