@@ -28,6 +28,7 @@ namespace remote {
 
     void SetFriends(const Friend *list, int count);   // room thread: the other games in the room
     void SetScore(const char *id, float pct);         // room thread: that friend's best player, 0-100
+    void SongAlive();                                 // a held song (its Update does not run): still in a song
     void SongStarting();                              // the song begins: unassigned friends stop singing to join
     void ResetScores();                               // a new song: the friends start again from 0
 

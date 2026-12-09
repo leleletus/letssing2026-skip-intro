@@ -91,6 +91,7 @@ namespace {
     long long s_quiet_until = 0;             // main thread: a pause or resume made for a friend is not sent back
     net::Lock s_room_lock;
     char s_room_song[64] = {};               // the room's song while it waits (state "waiting"), else empty
+    bool s_synced = false;                   // main thread: this song started with the room (not alone)
     bool s_releasing = false;                // starting a held song: Classic's StartSong calls the base one, which must pass
 
     template<typename T>
@@ -459,8 +460,13 @@ namespace {
                 std::memcpy(out, s_out, out_len);
                 s_out_len = 0;
                 s_out_lock.unlock();
-                if (out_len && nn::socket::Send(fd, out, out_len, 0) != (long)out_len) {
-                    break;
+                if (out_len) {
+                    // never a Send that blocks: with the Wi-Fi gone the buffer fills and Send would wait for minutes,
+                    // past the silence watchdog. Not writable now: this batch (voice, a score) is dropped
+                    PollFd po = { fd, 4, 0 };   // POLLOUT
+                    if (nn::socket::Poll(reinterpret_cast<::pollfd *>(&po), 1, 100) > 0 && (po.revents & 4)) {
+                        if (nn::socket::Send(fd, out, out_len, 0) != (long)out_len) break;
+                    }
                 }
                 PollFd pf = { fd, 1, 0 };   // POLLIN
                 if (nn::socket::Poll(reinterpret_cast<::pollfd *>(&pf), 1, 50) > 0) {
@@ -585,7 +591,7 @@ namespace {
             if (!std::strncmp(msg, "LSLINK1 FIND", 12)) {
                 char ccode[16] = "";
                 int cport = 0;
-                companion::Info(ccode, sizeof ccode, &cport);
+                companion::Info(ccode, sizeof ccode, &cport, true);
                 CfgLock();
                 len = snprintf(reply, sizeof reply,
                                "LSLINK1 HERE\nplatform=%s\nname=%s\nroom=%s\nlink=%s\nserver=%d\ncport=%d\nccode=%s\n"
@@ -750,7 +756,7 @@ float CatchUp(void *ingame, float limit) {
     static void *song = nullptr;
     static float last_clock = 0.0f;
     static long long running_since = 0, last_jump = 0;
-    if (!ingame || s_playing != ingame || s_end_sent || !s_connected) {
+    if (!ingame || s_playing != ingame || !s_synced || s_end_sent || !s_connected) {
         song = nullptr;
         return -1.0f;
     }
@@ -782,7 +788,7 @@ float CatchUp(void *ingame, float limit) {
 
 namespace {
     bool Singing(void *ingame) {   // this song is the room's and runs (not held, not over)
-        return ingame && s_playing == ingame && !s_end_sent && s_connected && s_in_room;
+        return ingame && s_playing == ingame && s_synced && !s_end_sent && s_connected && s_in_room;
     }
 }
 
@@ -873,6 +879,7 @@ void Frame(void *ingame, StartSongFn start_song, u64 buttons) {
             Log("[duo] empieza la canción (%s)", why);
             s_held = nullptr;
             s_playing = ingame;
+            s_synced = !std::strcmp(why, "salida de la sala");
             s_end_sent = false;
             s_last_score = now;
             s_releasing = true;

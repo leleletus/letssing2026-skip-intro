@@ -499,11 +499,14 @@ namespace {
         s_Random ^= s_Random << 13;
         s_Random ^= s_Random >> 7;
         s_Random ^= s_Random << 17;
-        int pick = static_cast<int>(s_Random % static_cast<u64>(s_SongCount));
-        if (s_SongCount > 1 && s_Songs[pick] == s_LastSong) {  // not the same one twice in a row
-            pick = (pick + 1) % s_SongCount;
+        void *song = room_song;
+        if (!song) {
+            int pick = static_cast<int>(s_Random % static_cast<u64>(s_SongCount));
+            if (s_SongCount > 1 && s_Songs[pick] == s_LastSong) {  // not the same one twice in a row
+                pick = (pick + 1) % s_SongCount;
+            }
+            song = s_Songs[pick];
         }
-        void *song = room_song ? room_song : s_Songs[pick];
         s_LastSong = song;
         s_RowOrder = s_SnapshotOrder;
         s_RowNameLength = s_SnapshotNameLength;
@@ -651,7 +654,10 @@ HOOK_DEFINE_TRAMPOLINE(ClassicUpdate) {
         LS_FIRST("ClassicUpdate");
         if (self) {
             duo::Frame(self, &ClassicStartSong::Start, AllButtons());
-            if (duo::Held(self)) return;   // waiting for the room: the scene stays still
+            if (duo::Held(self)) {   // waiting for the room: the scene stays still
+                remote::SongAlive();
+                return;
+            }
         }
         Orig(self, method);
         if (self && IsClassName(self, "InGameClassic")) {  // not its subclasses: Fest (online), Career
@@ -696,7 +702,10 @@ HOOK_DEFINE_TRAMPOLINE(SimpleUpdate) {
         bool feat = self && IsClassName(self, "InGameFeat");  // not Career's Feat and Duel, nor the singing class
         if (feat) {
             duo::Frame(self, &StartSong::Start, AllButtons());
-            if (duo::Held(self)) return;   // waiting for the room: the scene stays still
+            if (duo::Held(self)) {   // waiting for the room: the scene stays still
+                remote::SongAlive();
+                return;
+            }
         }
         Orig(self, method);  // may leave the song (results): the song clock is read after it, as in Classic
         if (feat) {

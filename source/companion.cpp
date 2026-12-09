@@ -252,10 +252,10 @@ void Install() {
     CodeGeneratorUpdate::InstallAtOffset(off::CodeGenerator_Update);
 }
 
-bool Info(char *code, size_t size, int *port) {
+bool Info(char *code, size_t size, int *port, bool asked) {
     if (!s_ready) return false;
     if (!s_valid) {   // expired: a new one comes in a moment (the phone asks again)
-        s_wanted = net::NowMs();
+        if (asked) s_wanted = net::NowMs();
         code[0] = 0;
         *port = s_port;
         return true;

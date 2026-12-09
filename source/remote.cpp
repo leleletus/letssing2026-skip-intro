@@ -82,6 +82,7 @@ namespace {
 
     Mic s_mics[MAX];
     net::Lock s_lock;                   // guards id/name/wanted
+    std::atomic<unsigned> s_offered{0};         // friends already asked to join in this visit to the player selection
     std::atomic<unsigned> s_join{0};            // virtual phones (bits) that take the next free players
     std::atomic<int> s_count{0};
     bool s_started = false;
@@ -312,7 +313,7 @@ namespace {
             prev_loop = now;
             char code[16] = "";
             int port = 0;
-            bool ready = companion::Info(code, sizeof code, &port) && port > 0;
+            bool ready = companion::Info(code, sizeof code, &port) && port > 0 && code[0];
 
             // the friends take the next free players one after another
             if (unsigned join = s_join.exchange(0)) {
@@ -425,9 +426,14 @@ namespace {
     }
 }
 
+void SongAlive() {
+    s_last_song = net::NowMs();
+}
+
 void SongStarting() {
     for (auto &m : s_mics) {
         if (m.player < 0) m.sing_until = 0;   // nobody gets assigned once the song scene is being built
+        m.confirm = false;
     }
 }
 
@@ -502,12 +508,14 @@ namespace {
 
     void Join(unsigned bits, const char *why) {
         if (!bits) return;
+        s_offered |= bits;
         s_join |= bits;
         Log("[remoto] %s", why);
     }
 }
 
 void RequestJoin() {
+    if (!InPlayerSelection()) return;   // the app's "Sumar amigos" in the middle of a song: nothing to do
     Join(Unassigned(0), "los amigos de la sala toman los siguientes jugadores");
 }
 
@@ -517,17 +525,17 @@ void PlayerSelectionFrame(u64 buttons, bool classic) {
     constexpr long long FIRST_JOIN_MS = 1000;  // Feat: the friends before this console in the room join first
     static long long steady_since = 0;          // the selection running without a popup (its UpdateVx every frame)
     static bool auto_done = false, first_done = false;
-    static unsigned offered = 0;                // friends already asked to join in this visit
     static long long last_late = 0;
     long long now = net::NowMs();
     if (now - s_last_select > 3000) {           // a new visit to the player selection
         auto_done = first_done = false;
-        offered = 0;
+        s_offered = 0;
         steady_since = now;
         // the game keeps the phones of the last song in order but each one sings again to keep its player (J2 shows
         // "waiting for player 1"): friends who had one join again like the others (Switch, 2026-12-09)
         for (auto &m : s_mics) {
             if (m.wanted && m.player >= 0) m.confirm = true;
+            if (m.player < 0) m.sing_until = 0;   // a turn left from an earlier visit waits for the new auto-join
         }
         Log("[remoto] selección de jugadores, %s (%d amigo(s) en la sala)", classic ? "Classic" : "Feat", (int)s_count);
     } else if (now - s_last_select > 300) {     // an avatar popup or calibration stopped the screen for a moment
@@ -546,15 +554,11 @@ void PlayerSelectionFrame(u64 buttons, bool classic) {
         Join(Unassigned(1), "Feat: primero los amigos que van antes en la sala");
     } else if (!auto_done && (classic || first_done) && now - steady_since >= AUTO_JOIN_MS) {
         auto_done = true;
-        unsigned bits = Unassigned(classic ? 10 : 12);
-        offered |= bits;
-        Join(bits, "los amigos de la sala toman los siguientes jugadores");
+        Join(Unassigned(classic ? 10 : 12), "los amigos de la sala toman los siguientes jugadores");
     } else if (auto_done && now - last_late >= 1000 && now - steady_since >= 1500) {
         // a friend whose phone connected after that (their game joined the room late): it joins the same way
         last_late = now;
-        unsigned bits = Unassigned(classic ? 10 : 12) & ~offered;
-        offered |= bits;
-        Join(bits, "un amigo que llegó tarde toma el siguiente jugador");
+        Join(Unassigned(classic ? 10 : 12) & ~s_offered, "un amigo que llegó tarde toma el siguiente jugador");
     }
     s_combo_was = combo;
 }
@@ -731,7 +735,7 @@ void Voice(void *controller, float *hz) {
         const Mic::Tone *found = nullptr;
         // the whole ring: after a pause the two consoles resume at different moments, and a console that is behind
         // still finds the friend's sample for its own song time among the older ones
-        for (unsigned k = 1; k <= Mic::TONES && k <= w; k++) {
+        for (unsigned k = 1; k <= Mic::TONES - 64 && k <= w; k++) {   // never the slots being written
             const Mic::Tone &x = m->tones[(w - k) % Mic::TONES];
             int d = x.t > t ? x.t - t : t - x.t;
             if (d < best) {

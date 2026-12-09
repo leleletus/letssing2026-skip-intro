@@ -7,5 +7,6 @@
    connect as a real in-game microphone. */
 namespace companion {
     void Install();                               // hooks only (from exl_main)
-    bool Info(char *code, size_t size, int *port);   // the code on screen and the game's UDP port; false before the first
+    bool Info(char *code, size_t size, int *port, bool asked = false);   // the code on screen and the game's UDP port
+                                                  // (asked: a phone looks for it, so an expired one is made again)
 }
