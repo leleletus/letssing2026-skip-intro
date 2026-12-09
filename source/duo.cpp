@@ -569,9 +569,9 @@ namespace {
             if (n <= 0) {
                 // a socket that keeps failing (the system's network restarted, the socket closed under us) is opened
                 // again: without it the phone app could never reach this console
-                if (++errors >= 20) {
-                    Log("[duo] el puerto UDP %d dejó de funcionar (error %d): lo abro de nuevo", LINK_PORT,
-                        nn::socket::GetLastError());
+                int err = nn::socket::GetLastError();
+                if (err != 4 && err != 11 && ++errors >= 20) {   // EINTR (Android pauses threads), EAGAIN: normal
+                    Log("[duo] el puerto UDP %d dejó de funcionar (error %d): lo abro de nuevo", LINK_PORT, err);
                     nn::socket::Close(fd);
                     fd = -1;
                     goto reopen;
