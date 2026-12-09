@@ -83,6 +83,8 @@ namespace {
     long long s_last_score = 0;
     bool s_end_sent = false;
     bool s_combo_was = true;
+    std::atomic<int> s_friend_ms{-1};       // the furthest friend's song time (ms) in its last score, -1: none
+    std::atomic<long long> s_friend_at{0};   // when that score arrived (local ms)
     bool s_releasing = false;                // starting a held song: Classic's StartSong calls the base one, which must pass
 
     template<typename T>
@@ -348,6 +350,16 @@ namespace {
         } else if (IsType(line, "scores")) {
             char from[16];
             if (JsonStr(line, "from", from, sizeof from)) remote::SetScore(from, BestPct(line));
+            const char *tv = JsonValue(line, "time");
+            if (tv && *tv != 'n') {   // "end" has no time (null)
+                int ms = (int)(std::strtof(tv, nullptr) * 1000.0f);
+                long long now = LocalMs();
+                // the furthest friend: a newer score of a friend further behind does not replace it for 2 s
+                if (ms > s_friend_ms + (int)(now - s_friend_at) || now - s_friend_at > 2000) {
+                    s_friend_ms = ms;
+                    s_friend_at = now;
+                }
+            }
         } else if (IsType(line, "left")) {
             s_in_room = false;
             remote::SetFriends(nullptr, 0);
@@ -673,9 +685,50 @@ bool HoldStart(void *ingame) {
     Queue("{\"t\":\"ready\",\"players\":%d}", players > 0 ? players : 1);
     s_held = ingame;
     s_held_since = LocalMs();
+    s_friend_ms = -1;
+    remote::ResetScores();
     s_combo_was = true;
     Log("[duo] canción %s (%s - %s), %d jugador(es): esperando la salida de la sala", id, artist, title, players);
     return true;
+}
+
+float CatchUp(void *ingame, float limit) {
+    // A friend who skipped the intro leaves this console behind: it jumps to the furthest friend's time, never back,
+    // never while paused, and only before the first note (limit). A jump with notes running breaks the game's
+    // note chunks (ChunkController.EndChunk on a null one, seen on Android): after a pause mid-song the consoles
+    // stay apart until the next song; the one behind still draws the friend's voice (it searches the whole ring).
+    constexpr float BEHIND_S = 1.5f, RUNNING_S = 1.0f, GAP_S = 5.0f, END_MARGIN_S = 4.0f;
+    static void *song = nullptr;
+    static float last_clock = 0.0f;
+    static long long running_since = 0, last_jump = 0;
+    if (!ingame || s_playing != ingame || s_end_sent || !s_connected) {
+        song = nullptr;
+        return -1.0f;
+    }
+    long long now = LocalMs();
+    float clock = At<float>(ingame, off::InGame_karaokeTime);
+    if (song != ingame || clock < last_clock) {
+        song = ingame;
+        running_since = now;
+        last_jump = 0;
+    } else if (clock == last_clock) {
+        running_since = now;   // paused (menu, a microphone gone): wait until it runs again
+    }
+    last_clock = clock;
+    int fms = s_friend_ms;
+    long long age = now - s_friend_at;
+    if (fms < 0 || age > 2000 || now - running_since < (long long)(RUNNING_S * 1000) ||
+        (last_jump && now - last_jump < (long long)(GAP_S * 1000))) {
+        return -1.0f;
+    }
+    float target = fms / 1000.0f + age / 1000.0f;
+    float end = At<float>(ingame, off::InGame_songEnd);
+    if (clock <= 0.0f || target - clock < BEHIND_S || target > limit || (end > 0.0f && target > end - END_MARGIN_S)) {
+        return -1.0f;
+    }
+    last_jump = now;
+    Log("[duo] esta consola va %.1f s detrás de la sala: salta a %.1f s", (double)(target - clock), (double)target);
+    return target;
 }
 
 bool Held(void *ingame) {

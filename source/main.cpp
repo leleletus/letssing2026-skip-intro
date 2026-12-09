@@ -255,6 +255,24 @@ namespace {
 }
 
 namespace {
+    /* The room's songs run together: a console left behind (a pause, a friend who skipped the intro) catches up. */
+    void CatchUpRoom(void *self) {
+        auto get_instance = reinterpret_cast<GetInstanceFn>(exl::util::modules::GetTargetOffset(
+            offsets::KaraokeManager_get_Instance));
+        void *manager = get_instance(nullptr);
+        float first = 0.0f, last = 0.0f;
+        if (!manager || !NoteRange(manager, &first, &last) || first <= LEAD_IN) {
+            return;
+        }
+        float target = duo::CatchUp(self, first - 1.0f);   // only in the intro: never across the notes
+        if (target > 0.0f) {
+            auto set_time = reinterpret_cast<SetTimeFn>(exl::util::modules::GetTargetOffset(offsets::InGameSimple_SetTime));
+            set_time(self, target, nullptr);
+        }
+    }
+}
+
+namespace {
     /* ---- random song of the current category (ZL + ZR in the song list) ---- */
     constexpr int MAX_SONGS = 4096;
     constexpr u64 RANDOM_COOLDOWN_S = 3;   // the list keeps updating for a moment while the game leaves it
@@ -583,6 +601,7 @@ HOOK_DEFINE_TRAMPOLINE(ClassicUpdate) {
         }
         Orig(self, method);
         if (self && IsClassName(self, "InGameClassic")) {  // not its subclasses: Fest (online), Career
+            CatchUpRoom(self);
             Tick(self);
             remote::ApplyScores(self, true);   // after the game's own scoring: the friend's score wins
         }
@@ -599,6 +618,7 @@ HOOK_DEFINE_TRAMPOLINE(SimpleUpdate) {
         }
         Orig(self, method);  // may leave the song (results): the song clock is read after it, as in Classic
         if (feat) {
+            CatchUpRoom(self);
             Tick(self);
             remote::ApplyScores(self, false);
         }

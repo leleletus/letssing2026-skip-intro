@@ -74,7 +74,7 @@ namespace {
         std::atomic<bool> before{false};  // in the room's order before this console (the host first)
         // the friend's voice: the room thread writes, the main thread reads (one writer, one reader)
         struct Tone { int t, hz10, e, q; };
-        static constexpr unsigned TONES = 256;
+        static constexpr unsigned TONES = 1024;   // about 17 s at 60 samples a second
         Tone tones[TONES];
         std::atomic<unsigned> tone_w{0};
     };
@@ -333,10 +333,14 @@ namespace {
                 bool wanted = m.wanted;
                 Unlock();
                 if (!wanted) {
-                    // a friend who left: their phone goes away, but never in the middle of a song or of the player
-                    // selection (the game would pause with "microphone disconnected")
-                    if (m.fd >= 0 && now - s_last_song > 3000 && now - s_last_select > 3000) Close(m, true);
-                    continue;
+                    // a friend who left (their game closed, no Wi-Fi...): their phone goes away, but never in the middle
+                    // of a song or of the player selection (the game would pause with "microphone disconnected" and
+                    // stop the people at home). Until then it stays, silent, and keeps answering the game.
+                    if (m.fd < 0) continue;
+                    if (now - s_last_song > 3000 && now - s_last_select > 3000) {
+                        Close(m, true);
+                        continue;
+                    }
                 }
                 if (m.fd < 0) {
                     if (!ready || !Open(m, port)) continue;
@@ -406,6 +410,10 @@ namespace {
             Log("[remoto] no se pudo crear el hilo de los teléfonos virtuales");
         }
     }
+}
+
+void ResetScores() {
+    for (auto &m : s_mics) m.pct10 = 0;   // the last song's score would paint the progress bar from the start
 }
 
 void SetFriends(const Friend *list, int count) {
@@ -484,7 +492,7 @@ void RequestJoin() {
 
 void PlayerSelectionFrame(u64 buttons, bool classic) {
     constexpr u64 ZL = 1ull << 8, ZR = 1ull << 9;
-    constexpr long long AUTO_JOIN_MS = 10000;  // the people at home sing first (10 s without a popup); then the friends join by themselves
+    constexpr long long AUTO_JOIN_MS = 4000;   // the people at home sing first (4 s without a popup); then the friends join by themselves
     constexpr long long FIRST_JOIN_MS = 1000;  // Feat: the friends before this console in the room join first
     static long long steady_since = 0;          // the selection running without a popup (its UpdateVx every frame)
     static bool auto_done = false, first_done = false;
@@ -684,7 +692,9 @@ void Voice(void *controller, float *hz) {
         unsigned w = m->tone_w.load(std::memory_order_acquire);
         int best = MATCH_MS + 1;
         const Mic::Tone *found = nullptr;
-        for (unsigned k = 1; k <= 64 && k <= w; k++) {
+        // the whole ring: after a pause the two consoles resume at different moments, and a console that is behind
+        // still finds the friend's sample for its own song time among the older ones
+        for (unsigned k = 1; k <= Mic::TONES && k <= w; k++) {
             const Mic::Tone &x = m->tones[(w - k) % Mic::TONES];
             int d = x.t > t ? x.t - t : t - x.t;
             if (d < best) {
