@@ -62,6 +62,7 @@ namespace {
         long long ticks;          // ConnectRequest time (LiteNetLib's connection id)
         long long last_try, last_rx, last_keep;
         bool mic_on;
+        bool rejoin;              // reconnected to be listened to: sings as soon as the game turns its microphone on
         double phase;
         u16 win_start[8];
         u64 win_bits[8];
@@ -198,6 +199,10 @@ namespace {
         int type = d[0];
         if (type == MIC_ON) {
             m.mic_on = true;
+            if (m.rejoin && m.player < 0) {
+                m.rejoin = false;
+                m.sing_until = net::NowMs() + SING_MS;
+            }
         } else if (type == MIC_OFF) {
             m.mic_on = false;
         } else if (type == ASSIGN && len >= 5) {
@@ -310,6 +315,14 @@ namespace {
                 for (int k = 0; k < MAX; k++) {
                     Mic &m = s_mics[k];
                     if ((join >> k & 1) && m.state == 2 && m.player < 0) {
+                        if (!m.mic_on) {
+                            // the game does not listen to this phone (it connected in another screen and got no MIC_ON:
+                            // Android, 2026-12-09): connect it again, as a phone that arrives now, and sing once it listens
+                            Log("[remoto] el juego no escucha el teléfono de %s: lo conecto de nuevo", m.name);
+                            Close(m, true);
+                            m.rejoin = true;
+                            continue;
+                        }
                         m.sing_until = start + SING_MS;
                         start += SING_MS + 1500;     // the next one after the avatar popup of this one
                     }
