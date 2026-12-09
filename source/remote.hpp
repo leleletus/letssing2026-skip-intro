@@ -5,7 +5,7 @@
 /*
  * Friends in the room as players of this game (v9). Each friend singing in another house gets a "virtual phone":
  * the mod connects to the game's own phone-microphone server (inside this console, see companion.hpp) as one more
- * phone. In the player selection the friends join by themselves after 5 s
+ * phone. In the player selection the friends join by themselves after 10 s
  * without a popup (the people at home sing first), or at once with ZL+ZR or "Sumar amigos" in the app: each virtual phone sings
  * a short note and takes the next free player, and the host accepts the avatar with A. During the song the mod writes
  * the friend's live score (sent by their console through the room server) into that player, so the bars, the results

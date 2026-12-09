@@ -1,5 +1,6 @@
 #include "lib.hpp"
 #include "lang.hpp"
+#include "modlog.hpp"
 
 #include <cstdio>
 
@@ -32,7 +33,10 @@ namespace {
     void Log(const char *what, int a, int b) {
         char line[120];
         int n = snprintf(line, sizeof line, "[idioma] %s %d %d", what, a, b);
-        if (n > 0) svcOutputDebugString(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
+        if (n > 0) {
+            svcOutputDebugString(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
+            modlog::Add(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
+        }
     }
 
     int FromConsole() {   // the console's code by its language alone ("es-419" -> Es), 0 when it is none of the game's

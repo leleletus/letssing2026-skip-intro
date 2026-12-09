@@ -49,6 +49,8 @@ namespace offsets {
     constexpr uintptr_t TeamStats_CompileData = 0x46B6EE0;       // the team's percentage and medal: what Result shows
     constexpr uintptr_t PlayerController_ComputeVoiceMidiPitch = 0x47D1E60;  // each frame, each player: Hz to the note
     constexpr uintptr_t Player_get_MicrophoneOffset = 0x47D8A80;              // the player's microphone delay, s
+    constexpr uintptr_t TeamFeatController_UpdateVx = 0x47E7900;              // Feat's team, every frame of the song
+    constexpr ptrdiff_t TeamFeatController_sections = 0x70;                   // set when the song really starts
     constexpr uintptr_t GameManager_get_Instance = 0x4580350;
     constexpr uintptr_t SortManager_get_Instance = 0x45A5D80;
     constexpr uintptr_t SortManager_get_CurrentSortType = 0x45A62D0;  // 0 = Recommended
@@ -551,6 +553,16 @@ HOOK_DEFINE_TRAMPOLINE(MicOffset) {    // a friend's voice comes late: the game 
     }
 };
 
+HOOK_DEFINE_TRAMPOLINE(TeamFeatUpdate) {
+    // Feat's team reads +0x70 every frame and it is only set when the song starts: while a room holds the start (duo
+    // mode) the frame ran on a null and the game closed (Switch, 2026-12-08). Nothing to update before the start
+    static void Callback(void *self, void *method) {
+        if (self && !*reinterpret_cast<void **>(reinterpret_cast<uintptr_t>(self) + offsets::TeamFeatController_sections))
+            return;
+        Orig(self, method);
+    }
+};
+
 HOOK_DEFINE_TRAMPOLINE(ClassicUpdate) {
     static void Callback(void *self, void *method) {
         if (self) {
@@ -873,6 +885,7 @@ extern "C" void exl_main(void *x0, void *x1) {
     TeamCompile::InstallAtOffset(offsets::TeamStats_CompileData);
     VoicePitch::InstallAtOffset(offsets::PlayerController_ComputeVoiceMidiPitch);
     MicOffset::InstallAtOffset(offsets::Player_get_MicrophoneOffset);
+    TeamFeatUpdate::InstallAtOffset(offsets::TeamFeatController_UpdateVx);
     lang::Install();
 #ifndef EXL_STATIC_HOOKS
     InstallMicrophones();

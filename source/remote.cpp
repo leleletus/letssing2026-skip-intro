@@ -1,4 +1,5 @@
 #include "lib.hpp"
+#include "modlog.hpp"
 #include "remote.hpp"
 #include "companion.hpp"
 #include "net.hpp"
@@ -95,7 +96,10 @@ namespace {
         va_start(args, fmt);
         int n = vsnprintf(line, sizeof line, fmt, args);
         va_end(args);
-        if (n > 0) svcOutputDebugString(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
+        if (n > 0) {
+            svcOutputDebugString(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
+            modlog::Add(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
+        }
     }
 
     void Lock() { s_lock.lock(); }
@@ -201,7 +205,11 @@ namespace {
             if (n > 0 && n <= len - 5) {
                 m.player = Digit(d + 5, n);
                 m.sing_until = 0;
-                Log("[remoto] %s es el jugador %d", m.name, (int)m.player + 1);
+                char label[24];
+                int k = n < (int)sizeof label - 1 ? n : (int)sizeof label - 1;
+                for (int i = 0; i < k; i++) label[i] = d[5 + i] >= 32 && d[5 + i] < 127 ? (char)d[5 + i] : '?';
+                label[k] = 0;
+                Log("[remoto] %s es el jugador %d (\"%s\")", m.name, (int)m.player + 1, label);
             }
         } else if (type == UNASSIGN) {
             m.player = -1;
@@ -463,7 +471,7 @@ void RequestJoin() {
 
 void PlayerSelectionFrame(u64 buttons, bool classic) {
     constexpr u64 ZL = 1ull << 8, ZR = 1ull << 9;
-    constexpr long long AUTO_JOIN_MS = 5000;   // the people at home sing first; then the friends join by themselves
+    constexpr long long AUTO_JOIN_MS = 10000;  // the people at home sing first (10 s without a popup); then the friends join by themselves
     constexpr long long FIRST_JOIN_MS = 1000;  // Feat: the friends before this console in the room join first
     static long long steady_since = 0;          // the selection running without a popup (its UpdateVx every frame)
     static bool auto_done = false, first_done = false;
@@ -674,6 +682,8 @@ void Voice(void *controller, float *hz) {
         static int frames = 0, hits = 0;
         static long long last_log = 0;
         frames++;
+        // a sample with no voice, or a pitch the game never hears (it takes 37 to 87 in MIDI, about 69 to 1245 Hz), is silence
+        if (found && (found->hz10 < 500 || found->hz10 > 20000 || found->e <= 0)) found = nullptr;
         if (found) {   // as if the friend sang into this player's microphone; without a sample the phone's silence stays
             F(controller, off::PlayerController_energy) = found->e / 1000.0f;
             F(controller, off::PlayerController_quality) = found->q / 1000.0f;

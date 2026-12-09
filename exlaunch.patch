@@ -25,6 +25,33 @@ index 9194e2d..97b4cbb 100644
  
  # AsRtld settings
  #------------------------
+diff --git a/misc/mk/common.mk b/misc/mk/common.mk
+index 33ecbf1..843ba62 100644
+--- a/misc/mk/common.mk
++++ b/misc/mk/common.mk
+@@ -47,7 +47,7 @@ CFLAGS	+=	$(INCLUDE) -D__SWITCH__ -D__RTLD_6XX__
+ 
+ CFLAGS	+= $(EXL_CFLAGS) -I"$(DEVKITPRO)/libnx/include" -I$(ROOT_SOURCE) $(addprefix -I,$(MODULES))
+ 
+-CXXFLAGS	:= $(CFLAGS) $(EXL_CXXFLAGS) -fno-rtti -fno-exceptions -fno-asynchronous-unwind-tables -fno-unwind-tables -std=gnu++23
++CXXFLAGS	:= $(CFLAGS) $(EXL_CXXFLAGS) -fno-rtti -fno-exceptions -funwind-tables -fasynchronous-unwind-tables -std=gnu++23
+ 
+ ASFLAGS	:=	-g $(ARCH)
+ LDFLAGS	:=  -specs=$(SPECS_PATH)/$(SPECS_NAME) -g $(ARCH) -Wl,-Map,$(notdir $*.map) -nostartfiles
+diff --git a/misc/specs/module.specs b/misc/specs/module.specs
+index 85c021f..60fb7a6 100644
+--- a/misc/specs/module.specs
++++ b/misc/specs/module.specs
+@@ -1,7 +1,7 @@
+ %rename link                old_link
+ 
+ *link:
+-%(old_link) -T ../misc/link.ld --shared --export-dynamic -z nodynamic-undefined-weak --gc-sections --build-id=sha1 --nx-module-name -init=exl_module_init --exclude-libs=ALL
++%(old_link) -T ../misc/link.ld --shared --export-dynamic -z nodynamic-undefined-weak --gc-sections --build-id=sha1 --nx-module-name --eh-frame-hdr -init=exl_module_init --exclude-libs=ALL
+ 
+ *startfile:
+ crti%O%s crtbegin%O%s
+\ No newline at end of file
 diff --git a/source/lib/hook/trampoline.hpp b/source/lib/hook/trampoline.hpp
 index 7da67a8..cf46422 100644
 --- a/source/lib/hook/trampoline.hpp

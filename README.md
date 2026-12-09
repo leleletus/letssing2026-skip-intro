@@ -150,7 +150,7 @@ Cada amigo de la sala aparece en tu juego como un jugador. El mod conecta, dentr
 virtual" por amigo al sistema de micrófonos de celular del juego:
 
 1. En la selección de jugadores, primero cantan los de tu casa (cada uno elige su avatar con A).
-2. A los 5 segundos sin ventanas abiertas, cada amigo canta una nota corta y toma el siguiente jugador (J2, J3...).
+2. A los 10 segundos sin ventanas abiertas, cada amigo canta una nota corta y toma el siguiente jugador (J2, J3...).
    Para no esperar: **ZL+ZR** en la selección de jugadores o **Sumar amigos al juego** en CantaMic. Acepta su avatar
    con A.
 3. Durante la canción, su puntaje es el que manda su consola, cada medio segundo: se ve avanzar en la barra de abajo.
@@ -165,7 +165,7 @@ muestra el mejor puntaje.
 
 **Feat (v10).** En Feat todos son un mismo equipo y las partes se reparten por número de jugador, igual en todas las
 casas. Por eso los jugadores entran en el orden de la sala, primero quien creó la sala: en su casa cantan primero los
-de casa y a los 5 segundos entran los amigos; en las demás casas, al entrar a la selección aparece primero quien creó
+de casa y a los 10 segundos entran los amigos; en las demás casas, al entrar a la selección aparece primero quien creó
 la sala y después cantan los de casa. Con la voz de cada uno en todas las pantallas, sus partes llenan el medidor del
 equipo y los objetos, corazones y medalla salen igual que si estuvieran juntos.
 

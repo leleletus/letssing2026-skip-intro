@@ -1,4 +1,5 @@
 #include "lib.hpp"
+#include "modlog.hpp"
 #include "duo.hpp"
 #include "companion.hpp"
 #include "remote.hpp"
@@ -97,6 +98,7 @@ namespace {
         va_end(args);
         if (n > 0) {
             svcOutputDebugString(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
+            modlog::Add(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
         }
     }
 
@@ -557,6 +559,14 @@ namespace {
                 remote::RequestJoin();   // the app's "Sumar amigos": same as ZL+ZR in the player selection
                 len = snprintf(reply, sizeof reply, "LSLINK1 OK\nfriends=%d\njoined=%d\n", remote::Count(),
                                remote::Joined());
+            } else if (!std::strncmp(msg, "LSLINK1 LOG", 11)) {
+                // the mod's last log lines, in packets of up to 1200 bytes ("LSLINK1 LOG <first line>" for the next ones)
+                static char logs[1300];
+                int first = std::atoi(msg + 11), next = 0;
+                int k = snprintf(logs, sizeof logs, "LSLINK1 LOGS\n");
+                k += modlog::Lines(first, logs + k, 1200, &next);
+                k += snprintf(logs + k, sizeof logs - k, "next=%d\n", next);
+                nn::socket::SendTo(fd, logs, k, 0, reinterpret_cast<const ::sockaddr *>(&from), from_len);
             } else if (!std::strncmp(msg, "LSLINK1 LEAVE", 13)) {
                 char link[40];
                 LineValue(msg, "link", link, sizeof link);

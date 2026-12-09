@@ -1,4 +1,5 @@
 #include "lib.hpp"
+#include "modlog.hpp"
 #include "companion.hpp"
 #include "duo.hpp"
 
@@ -11,6 +12,12 @@ namespace companion {
 namespace {
     namespace off {
         constexpr uintptr_t ConsoleConnector_RequestCode = 0x4750280;          // RequestCode(callback, sku, args)
+        // LiteNetCodeGenerator.GenerateNewCode waits for the network (b__20_0, ConnectionStates: 0 Connected) and then
+        // for the Nintendo account's online sign-in (b__20_1, SIGNINSTATUS: 2 SignedInUnrestricted) before asking for
+        // the code; anything else shows "Servicio no disponible". The code is now made here, on the home network, so
+        // neither matters: a console without Nintendo's online service (error 2123-0011) showed no code at all
+        constexpr uintptr_t CodeGenerator_NetworkReady = 0x47FE740;            // void (self, int state, MethodInfo*)
+        constexpr uintptr_t CodeGenerator_SignedIn = 0x47FE870;                // void (self, uint status, MethodInfo*)
         constexpr uintptr_t WebCodeRequestRequest_HandleResponse = 0x47508F0;  // object HandleResponse(error, text)
         constexpr uintptr_t String_CreateString = 0x49B8410;                  // string CreateString(sbyte *)
         constexpr uintptr_t IPManager_GetIP = 0x474F9E0;                      // static string GetIP(ADDRESSFAM)
@@ -48,7 +55,10 @@ namespace {
         va_start(args, fmt);
         int n = vsnprintf(line, sizeof line, fmt, args);
         va_end(args);
-        if (n > 0) svcOutputDebugString(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
+        if (n > 0) {
+            svcOutputDebugString(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
+            modlog::Add(line, n < (int)sizeof line ? n : (int)sizeof line - 1);
+        }
     }
 
     int ToAscii(void *str, char *out, size_t size) {
@@ -96,6 +106,17 @@ namespace {
         Log("[companion] código %s (IP %s, puerto %d)", s_code, ip, s_port);
     }
 }
+
+HOOK_DEFINE_TRAMPOLINE(CodeNetworkReady) {
+    static void Callback(void *self, int state, void *method) { Orig(self, 0, method); }
+};
+
+HOOK_DEFINE_TRAMPOLINE(CodeSignedIn) {
+    static void Callback(void *self, unsigned status, void *method) {
+        if (status != 2) Log("[companion] sesión en línea %u: el código se hace igual, en la red de casa", status);
+        Orig(self, 2, method);
+    }
+};
 
 HOOK_DEFINE_TRAMPOLINE(RequestCode) {
     static void Callback(void *self, void *callback, void *sku, void *args, void *method) {
@@ -158,6 +179,8 @@ void Install() {
 #ifdef COMPANION_DEBUG
     DebugAudio::InstallAtOffset(0x4748E00);
 #endif
+    CodeNetworkReady::InstallAtOffset(off::CodeGenerator_NetworkReady);
+    CodeSignedIn::InstallAtOffset(off::CodeGenerator_SignedIn);
     RequestCode::InstallAtOffset(off::ConsoleConnector_RequestCode);
     CodeResponse::InstallAtOffset(off::WebCodeRequestRequest_HandleResponse);
 }
