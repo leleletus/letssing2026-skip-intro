@@ -24,11 +24,6 @@ namespace {
         constexpr uintptr_t MicrophoneManager_MicrophoneDisconnect = 0x4598010; // static void (Microphone*, MethodInfo*)
         constexpr uintptr_t MicrophoneManager_OnMobileDisconnect = 0x4598A50;   // static void (IMobile*, MethodInfo*)
         constexpr uintptr_t MobileHelper_GetMobileMicrophone = 0x4703510;       // static MicrophoneMobile (IMobile*, MethodInfo*)
-        constexpr uintptr_t MicrophoneManager_TypeInfo = 0x8346CD8;             // GOT entry: address of MicrophoneManagerLetsSing's class variable
-        constexpr ptrdiff_t Class_static_fields = 0xB8;                         // its first static: the phones connected
-        constexpr ptrdiff_t Class_cctor_finished = 0xE4;                        // the class's static constructor ran
-        constexpr uintptr_t InitializeRuntimeMetadata = 0x75BE00;               // il2cpp_codegen_initialize_runtime_metadata(slot*): token -> class
-        constexpr uintptr_t RuntimeClassInit = 0x75C050;                        // il2cpp_runtime_class_init(klass)
         constexpr uintptr_t WebCodeRequestRequest_HandleResponse = 0x47508F0;  // object HandleResponse(error, text)
         constexpr uintptr_t String_CreateString = 0x49B8410;                  // string CreateString(sbyte *)
         constexpr uintptr_t IPManager_GetIP = 0x474F9E0;                      // static string GetIP(ADDRESSFAM)
@@ -145,20 +140,13 @@ HOOK_DEFINE_TRAMPOLINE(MicDisconnectGuard) {
 };
 
 HOOK_DEFINE_TRAMPOLINE(MobileDisconnectGuard) {
-    // the whole disconnect uses the microphone (disconnect, remove from the list, destroy): without one, only the count of connected phones
-    // goes down, as the game does first
+    // OnMobileConnect makes the phone's microphone and counts the phone, together: a phone without a microphone was never
+    // counted (its connect never ran), so there is nothing to undo. Counting it down here left the count negative and the
+    // game took no new phone afterwards (2026-12-09)
     static void Callback(void *mobile, void *method) {
         LS_FIRST("MobileDisconnectGuard");
         void *mic = mobile ? Game<void *(*)(void *, void *)>(off::MobileHelper_GetMobileMicrophone)(mobile, nullptr) : nullptr;
         if (mobile && !mic) {
-            // the slot holds a metadata token until the game's code resolves it (the skipped method would have): resolve it the same way
-            void **slot = *Game<void ***>(off::MicrophoneManager_TypeInfo);   // the GOT entry holds the class variable's address
-            if (slot) Game<void (*)(void *)>(off::InitializeRuntimeMetadata)(slot);
-            void *klass = slot ? *slot : nullptr;
-            if (klass && !*reinterpret_cast<int *>(reinterpret_cast<uintptr_t>(klass) + off::Class_cctor_finished))
-                Game<void (*)(void *)>(off::RuntimeClassInit)(klass);
-            void *statics = klass ? *reinterpret_cast<void **>(reinterpret_cast<uintptr_t>(klass) + off::Class_static_fields) : nullptr;
-            if (statics) --*reinterpret_cast<int *>(statics);
             Log("[companion] se fue un celular sin micrófono (el juego se habría cerrado)");
             return;
         }
