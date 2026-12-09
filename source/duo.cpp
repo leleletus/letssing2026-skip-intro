@@ -824,6 +824,20 @@ bool TakeRemotePause(void *ingame) {
     return true;
 }
 
+namespace nn::oe { int GetCurrentFocusState(); }   // 1 in focus, 2 out of focus, 3 background
+
+bool FocusLost(void *ingame) {
+    // HOME on the console or the Android app sent to the background: the system stops the game a moment later and the
+    // other houses would sing on alone. Pausing here (the game's own pause) pauses the whole room first.
+    if (s_paused || !Singing(ingame)) return false;
+    static int last = 1;
+    int focus = nn::oe::GetCurrentFocusState();
+    bool lost = focus != 1 && last == 1;
+    last = focus;
+    if (lost) Log("[duo] la consola perdió el foco (%d): pausa para toda la sala", focus);
+    return lost;
+}
+
 bool TakeRemoteResume() {
     long long at = s_remote_resume_at, now = LocalMs();
     if (!at) return false;

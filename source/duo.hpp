@@ -30,6 +30,7 @@ namespace duo {
     void OnResumed(void *ingame);   // InGameSimple.ResumeVx (after the game's countdown): state only
     void OnResumePressed();         // MainPauseLayer.OnResume ("Resume" pressed here, the countdown starts): tell the room
     bool TakeRemotePause(void *ingame);   // after the game's Update: a friend paused, pause this song now
+    bool FocusLost(void *ingame);   // after the game's Update: the console lost the focus (HOME, the app in the background)
     bool TakeRemoteResume();        // from the pause menu's Update: a friend resumed, resume now
     void ApplyingRemote(bool on);   // around the Resume press made for a friend
     bool RoomSong(char *id, size_t size);  // the song the room waits in (someone in player selection or held), if any

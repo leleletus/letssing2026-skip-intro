@@ -263,7 +263,7 @@ namespace {
 namespace {
     /* A friend paused: this song pauses too, as with the + button (the game's own CallPause, forced). */
     void RoomPause(void *self) {
-        if (!duo::TakeRemotePause(self)) return;
+        if (!duo::TakeRemotePause(self) && !duo::FocusLost(self)) return;
         void *klass = At<void *>(self, offsets::Object_klass);
         if (!klass) return;
         using CallPauseFn = bool (*)(void *self, bool force, void *method);
