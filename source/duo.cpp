@@ -19,6 +19,10 @@ namespace nn::fs {
     void Unmount(const char *mount);
 }
 
+// The SDK's focus state (one byte: 1 in focus, 2 out of focus, 3 background). Declared here, at the global scope: inside
+// namespace duo it named duo::nn::oe::..., an import nobody exports, and the call jumped to 0 (Switch crash, 2026-12-09)
+namespace nn::oe { unsigned char GetCurrentFocusState(); }
+
 namespace duo {
 namespace {
     namespace off {
@@ -824,8 +828,6 @@ bool TakeRemotePause(void *ingame) {
     return true;
 }
 
-namespace nn::oe { unsigned char GetCurrentFocusState(); }   // FocusState (one byte): 1 in focus, 2 out of focus, 3 background
-
 bool FocusLost(void *ingame) {
     // HOME on the console or the Android app sent to the background: the system stops the game a moment later and the
     // other houses would sing on alone. Pausing here (the game's own pause) pauses the whole room first. The value the
@@ -833,7 +835,7 @@ bool FocusLost(void *ingame) {
     static void *song = nullptr;
     static int base = -1, last = -1;
     if (!Singing(ingame)) return false;
-    int focus = nn::oe::GetCurrentFocusState();
+    int focus = ::nn::oe::GetCurrentFocusState();
     if (song != ingame) {
         song = ingame;
         base = last = focus;
