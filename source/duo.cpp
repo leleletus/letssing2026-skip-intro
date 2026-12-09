@@ -824,17 +824,25 @@ bool TakeRemotePause(void *ingame) {
     return true;
 }
 
-namespace nn::oe { int GetCurrentFocusState(); }   // 1 in focus, 2 out of focus, 3 background
+namespace nn::oe { unsigned char GetCurrentFocusState(); }   // FocusState (one byte): 1 in focus, 2 out of focus, 3 background
 
 bool FocusLost(void *ingame) {
     // HOME on the console or the Android app sent to the background: the system stops the game a moment later and the
-    // other houses would sing on alone. Pausing here (the game's own pause) pauses the whole room first.
-    if (s_paused || !Singing(ingame)) return false;
-    static int last = 1;
+    // other houses would sing on alone. Pausing here (the game's own pause) pauses the whole room first. The value the
+    // song started with is "in focus" (whatever its number); a change from it is the focus lost.
+    static void *song = nullptr;
+    static int base = -1, last = -1;
+    if (!Singing(ingame)) return false;
     int focus = nn::oe::GetCurrentFocusState();
-    bool lost = focus != 1 && last == 1;
+    if (song != ingame) {
+        song = ingame;
+        base = last = focus;
+        Log("[duo] foco al empezar la canción: %d", focus);
+    }
+    bool lost = !s_paused && focus != base && last == base;
+    if (focus != last) Log("[duo] el foco cambió: %d -> %d", last, focus);
     last = focus;
-    if (lost) Log("[duo] la consola perdió el foco (%d): pausa para toda la sala", focus);
+    if (lost) Log("[duo] la consola perdió el foco: pausa para toda la sala");
     return lost;
 }
 
