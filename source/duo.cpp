@@ -325,8 +325,16 @@ namespace {
         } else if (IsType(line, "song")) {
             const char *ok = JsonValue(line, "ok");
             bool in = ok && !std::strncmp(ok, "true", 4);
-            s_song_out = !in;
-            Log("[duo] la canción %s la de la sala", in ? "es" : "no es");
+            const char *room_song = JsonValue(line, "room_song");
+            if (!in && room_song && !std::strncmp(room_song, "null", 4)) {
+                // the room has no song yet (the host has not chosen): keep waiting, the server
+                // lets this game in when the host opens the same song
+                s_song_out = false;
+                Log("[duo] la sala aún no tiene canción: espera al anfitrión (ZL+ZR para cantar solo)");
+            } else {
+                s_song_out = !in;
+                Log("[duo] la canción %s la de la sala", in ? "es" : "no es");
+            }
         } else if (IsType(line, "room")) {
             char host[24];
             JsonStr(line, "host", host, sizeof host);
