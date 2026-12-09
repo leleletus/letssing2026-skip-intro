@@ -38,6 +38,12 @@ namespace offsets {
     constexpr uintptr_t InGameClassic_UpdateVx = 0x47A2E50;   // public override void UpdateVx()
     constexpr uintptr_t InGameSimple_UpdateVx = 0x47A4700;    // the one InGameFeat runs; ends the song at songEnd
     constexpr uintptr_t InGameSimple_SetTime = 0x47A9C20;     // protected override void SetTime(float time), seconds
+    constexpr uintptr_t InGameSimple_PauseVx = 0x47A9E00;     // public override void PauseVx(bool interactable): any pause
+    constexpr uintptr_t InGameSimple_ResumeVx = 0x47A9D40;    // protected override void ResumeVx()
+    constexpr uintptr_t MainPauseLayer_UpdateVx = 0x47AF560;  // the pause menu, every frame while it is open
+    constexpr uintptr_t MainPauseLayer_OnResume = 0x47AF7C0;  // public void OnResume(): its "Resume" button
+    constexpr ptrdiff_t Class_vtable_CallPause = 0x3F8;       // InGame slot 44: protected virtual bool CallPause(bool force)
+    constexpr ptrdiff_t GameSong_Id = 0x10;                   // string (Singable.Id)
     constexpr uintptr_t InGameSimple_StartSong = 0x47A3590;   // public override void StartSong() (Feat): duo mode holds it
     constexpr uintptr_t InGameClassic_StartSong = 0x47A3C90;  // public override void StartSong() (Classic)
     constexpr uintptr_t KaraokeManager_get_Instance = 0x45908B0;
@@ -255,6 +261,18 @@ namespace {
 }
 
 namespace {
+    /* A friend paused: this song pauses too, as with the + button (the game's own CallPause, forced). */
+    void RoomPause(void *self) {
+        if (!duo::TakeRemotePause(self)) return;
+        void *klass = At<void *>(self, offsets::Object_klass);
+        if (!klass) return;
+        using CallPauseFn = bool (*)(void *self, bool force, void *method);
+        At<CallPauseFn>(klass, offsets::Class_vtable_CallPause)(
+            self, true, At<void *>(klass, offsets::Class_vtable_CallPause + sizeof(void *)));
+    }
+}
+
+namespace {
     /* The room's songs run together: a console left behind (a pause, a friend who skipped the intro) catches up. */
     void CatchUpRoom(void *self) {
         auto get_instance = reinterpret_cast<GetInstanceFn>(exl::util::modules::GetTargetOffset(
@@ -431,14 +449,50 @@ namespace {
         }
     }
 
+    bool SameId(void *str, const char *id) {
+        int length = str ? At<int>(str, offsets::String_length) : 0;
+        if (length <= 0 || length != (int)std::strlen(id)) return false;
+        auto chars = reinterpret_cast<const char16_t *>(reinterpret_cast<uintptr_t>(str) + offsets::String_chars);
+        for (int i = 0; i < length; i++) {
+            if (chars[i] != static_cast<unsigned char>(id[i])) return false;
+        }
+        return true;
+    }
+
+    /* In a room that waits in a song, "random" opens that song (every house the same one), if this game has it. */
+    void *RoomSongInList(void *screen) {
+        char id[64];
+        if (!duo::RoomSong(id, sizeof id)) return nullptr;
+        void *grid = At<void *>(screen, offsets::SongsScreen_songsGrid);
+        void *rows = grid ? At<void *>(grid, offsets::SongsGrid_Categories) : nullptr;
+        if (!rows) return nullptr;
+        uintptr_t count = At<uintptr_t>(rows, offsets::Array_length);
+        auto is_locked = Game<BoolGetterFn>(offsets::GameSong_get_IsLocked);
+        for (uintptr_t i = 0; i < count && i < 512; i++) {
+            void *row = At<void *>(rows, offsets::Array_items + i * sizeof(void *));
+            void *category = row ? At<void *>(row, offsets::GridSongCategory_Category) : nullptr;
+            void *list = category ? At<void *>(category, offsets::BaseHubCategory_songs) : nullptr;
+            void *items = list ? At<void *>(list, offsets::List_items) : nullptr;
+            if (!items) continue;
+            int size = At<int>(list, offsets::List_size);
+            uintptr_t capacity = At<uintptr_t>(items, offsets::Array_length);
+            for (int k = 0; k < size && static_cast<uintptr_t>(k) < capacity; k++) {
+                void *song = At<void *>(items, offsets::Array_items + k * sizeof(void *));
+                if (song && SameId(At<void *>(song, offsets::GameSong_Id), id) && !is_locked(song, nullptr)) return song;
+            }
+        }
+        return nullptr;
+    }
+
     /* What the game does when a cover is validated, with a random song of the snapshot. False if it could not. */
-    bool Launch() {
+    bool Launch(void *screen) {
+        void *room_song = RoomSongInList(screen);
         void *manager = Game<GetInstanceFn>(offsets::GameManager_get_Instance)(nullptr);
         void *klass = manager ? At<void *>(manager, offsets::Object_klass) : nullptr;
         auto slot = reinterpret_cast<void **>(exl::util::modules::GetTargetOffset(offsets::String_PlayerSelection4P));
         Game<InitMetadataFn>(offsets::InitializeRuntimeMetadata)(slot);
         void *scene = *slot;
-        if (!klass || !scene || (reinterpret_cast<uintptr_t>(scene) & 1) || s_SongCount <= 0) {
+        if (!klass || !scene || (reinterpret_cast<uintptr_t>(scene) & 1) || (s_SongCount <= 0 && !room_song)) {
             return false;
         }
         s_Random ^= Ticks();
@@ -449,7 +503,7 @@ namespace {
         if (s_SongCount > 1 && s_Songs[pick] == s_LastSong) {  // not the same one twice in a row
             pick = (pick + 1) % s_SongCount;
         }
-        void *song = s_Songs[pick];
+        void *song = room_song ? room_song : s_Songs[pick];
         s_LastSong = song;
         s_RowOrder = s_SnapshotOrder;
         s_RowNameLength = s_SnapshotNameLength;
@@ -487,7 +541,7 @@ namespace {
         if (s_LastLaunch && now - s_LastLaunch < RANDOM_COOLDOWN_S * TicksPerSecond()) {
             return false;
         }
-        if (!Launch()) {
+        if (!Launch(screen)) {
             return false;
         }
         s_LastLaunch = now;
@@ -602,8 +656,36 @@ HOOK_DEFINE_TRAMPOLINE(ClassicUpdate) {
         Orig(self, method);
         if (self && IsClassName(self, "InGameClassic")) {  // not its subclasses: Fest (online), Career
             CatchUpRoom(self);
+            RoomPause(self);
             Tick(self);
             remote::ApplyScores(self, true);   // after the game's own scoring: the friend's score wins
+        }
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(SimplePause) {
+    static void Callback(void *self, bool interactable, void *method) {
+        LS_FIRST("SimplePause");
+        duo::OnPaused(self);
+        Orig(self, interactable, method);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(SimpleResume) {
+    static void Callback(void *self, void *method) {
+        LS_FIRST("SimpleResume");
+        Orig(self, method);
+        duo::OnResumed(self);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(PauseMenuUpdate) {
+    static void Callback(void *self, void *method) {
+        LS_FIRST("PauseMenuUpdate");
+        Orig(self, method);
+        if (self && duo::TakeRemoteResume()) {   // a friend resumed: the same as pressing "Resume" here
+            using OnResumeFn = void (*)(void *self, void *method);
+            Game<OnResumeFn>(offsets::MainPauseLayer_OnResume)(self, nullptr);
         }
     }
 };
@@ -619,6 +701,7 @@ HOOK_DEFINE_TRAMPOLINE(SimpleUpdate) {
         Orig(self, method);  // may leave the song (results): the song clock is read after it, as in Classic
         if (feat) {
             CatchUpRoom(self);
+            RoomPause(self);
             Tick(self);
             remote::ApplyScores(self, false);
         }
@@ -917,6 +1000,9 @@ extern "C" void exl_main(void *x0, void *x1) {
 #endif
     ClassicUpdate::InstallAtOffset(offsets::InGameClassic_UpdateVx);
     SimpleUpdate::InstallAtOffset(offsets::InGameSimple_UpdateVx);
+    SimplePause::InstallAtOffset(offsets::InGameSimple_PauseVx);
+    SimpleResume::InstallAtOffset(offsets::InGameSimple_ResumeVx);
+    PauseMenuUpdate::InstallAtOffset(offsets::MainPauseLayer_UpdateVx);
     SongsScreenUpdate::InstallAtOffset(offsets::SongsScreen_UpdateVx);
     StartSong::InstallAtOffset(offsets::InGameSimple_StartSong);
     ClassicStartSong::InstallAtOffset(offsets::InGameClassic_StartSong);

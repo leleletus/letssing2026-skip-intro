@@ -85,6 +85,12 @@ namespace {
     bool s_combo_was = true;
     std::atomic<int> s_friend_ms{-1};       // the furthest friend's song time (ms) in its last score, -1: none
     std::atomic<long long> s_friend_at{0};   // when that score arrived (local ms)
+    // room pause (network thread writes the requests, main thread takes them)
+    std::atomic<long long> s_remote_pause_at{0}, s_remote_resume_at{0};
+    bool s_paused = false;                   // main thread: this song is paused
+    long long s_quiet_until = 0;             // main thread: a pause or resume made for a friend is not sent back
+    net::Lock s_room_lock;
+    char s_room_song[64] = {};               // the room's song while it waits (state "waiting"), else empty
     bool s_releasing = false;                // starting a held song: Classic's StartSong calls the base one, which must pass
 
     template<typename T>
@@ -341,8 +347,27 @@ namespace {
             char host[24];
             JsonStr(line, "host", host, sizeof host);
             s_host = s_id[0] && !std::strcmp(host, s_id);
+            {
+                char state[16], song[64];
+                JsonStr(line, "state", state, sizeof state);
+                if (!JsonStr(line, "song", song, sizeof song)) song[0] = 0;
+                s_room_lock.lock();
+                snprintf(s_room_song, sizeof s_room_song, "%s", !std::strcmp(state, "waiting") ? song : "");
+                s_room_lock.unlock();
+            }
             remote::Friend friends[remote::MAX];
             remote::SetFriends(friends, ParseFriends(line, host, friends, remote::MAX));
+        } else if (IsType(line, "ev")) {
+            char k[20], name[40];
+            JsonStr(line, "k", k, sizeof k);
+            JsonStr(line, "name", name, sizeof name);
+            if (!std::strcmp(k, "pause")) {
+                s_remote_pause_at = LocalMs();
+                Log("[duo] %s pausó la canción: pausa para toda la sala", name);
+            } else if (!std::strcmp(k, "resume")) {
+                s_remote_resume_at = LocalMs();
+                Log("[duo] %s reanudó la canción", name);
+            }
         } else if (IsType(line, "tone")) {
             static char v[2100];
             char from[16];
@@ -686,6 +711,9 @@ bool HoldStart(void *ingame) {
     s_held = ingame;
     s_held_since = LocalMs();
     s_friend_ms = -1;
+    s_paused = false;
+    s_remote_pause_at = 0;
+    s_remote_resume_at = 0;
     remote::ResetScores();
     s_combo_was = true;
     Log("[duo] canción %s (%s - %s), %d jugador(es): esperando la salida de la sala", id, artist, title, players);
@@ -729,6 +757,58 @@ float CatchUp(void *ingame, float limit) {
     last_jump = now;
     Log("[duo] esta consola va %.1f s detrás de la sala: salta a %.1f s", (double)(target - clock), (double)target);
     return target;
+}
+
+namespace {
+    bool Singing(void *ingame) {   // this song is the room's and runs (not held, not over)
+        return ingame && s_playing == ingame && !s_end_sent && s_connected && s_in_room;
+    }
+}
+
+void OnPaused(void *ingame) {
+    if (!Singing(ingame)) return;
+    long long now = LocalMs();
+    bool was = s_paused;
+    s_paused = true;
+    if (was || now < s_quiet_until) return;
+    Queue("{\"t\":\"ev\",\"k\":\"pause\",\"a\":%.2f}", (double)At<float>(ingame, off::InGame_karaokeTime));
+    Log("[duo] pausa: la sala también pausa");
+}
+
+void OnResumed(void *ingame) {
+    if (!ingame || s_playing != ingame) return;
+    long long now = LocalMs();
+    bool was = s_paused;
+    s_paused = false;
+    if (!was || !Singing(ingame) || now < s_quiet_until) return;
+    Queue("{\"t\":\"ev\",\"k\":\"resume\",\"a\":%.2f}", (double)At<float>(ingame, off::InGame_karaokeTime));
+    Log("[duo] reanudada: la sala también reanuda");
+}
+
+bool TakeRemotePause(void *ingame) {
+    long long at = s_remote_pause_at, now = LocalMs();
+    if (!at) return false;
+    s_remote_pause_at = 0;
+    if (now - at > 3000 || s_paused || !Singing(ingame)) return false;   // late, already paused, or not singing
+    s_quiet_until = now + 1500;
+    return true;
+}
+
+bool TakeRemoteResume() {
+    long long at = s_remote_resume_at, now = LocalMs();
+    if (!at) return false;
+    s_remote_resume_at = 0;
+    if (now - at > 3000 || !s_paused) return false;
+    s_quiet_until = now + 1500;
+    return true;
+}
+
+bool RoomSong(char *id, size_t size) {
+    if (!s_enabled || !s_connected || !s_in_room) return false;
+    s_room_lock.lock();
+    snprintf(id, size, "%s", s_room_song);
+    s_room_lock.unlock();
+    return id[0] != 0;
 }
 
 bool Held(void *ingame) {

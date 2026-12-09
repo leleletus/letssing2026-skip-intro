@@ -25,4 +25,10 @@ namespace duo {
     void Frame(void *ingame, StartSongFn start_song, u64 buttons);   // every frame of a song mode
     bool Held(void *ingame);        // its start is held for the room: the game's own Update must not run
     float CatchUp(void *ingame, float limit);   // after the game's Update: a song time (< limit) to jump to, or -1
+    // The room pauses together (v10.1): a pause in one house pauses the others, a resume resumes them.
+    void OnPaused(void *ingame);    // InGameSimple.PauseVx (any pause: the menu, a microphone gone)
+    void OnResumed(void *ingame);   // InGameSimple.ResumeVx
+    bool TakeRemotePause(void *ingame);   // after the game's Update: a friend paused, pause this song now
+    bool TakeRemoteResume();        // from the pause menu's Update: a friend resumed, resume now
+    bool RoomSong(char *id, size_t size);  // the song the room waits in (someone in player selection or held), if any
 }

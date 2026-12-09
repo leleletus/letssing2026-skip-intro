@@ -2,6 +2,7 @@
 #include "modlog.hpp"
 #include "companion.hpp"
 #include "duo.hpp"
+#include "net.hpp"
 
 #include <cstdarg>
 #include <cstdio>
@@ -18,6 +19,11 @@ namespace {
         // neither matters: a console without Nintendo's online service (error 2123-0011) showed no code at all
         constexpr uintptr_t CodeGenerator_NetworkReady = 0x47FE740;            // void (self, int state, MethodInfo*)
         constexpr uintptr_t CodeGenerator_SignedIn = 0x47FE870;                // void (self, uint status, MethodInfo*)
+        // The code expires (CODETIMEOUT_S) and the menu then shows "R: Generar código": a phone looking for the console
+        // (LSLINK1 FIND) makes the mod press it, so nobody has to touch the console
+        constexpr uintptr_t CodeGenerator_Update = 0x47FE1C0;                  // public void Update()
+        constexpr uintptr_t CodeGenerator_get_CodeValid = 0x47FD740;           // private bool get_CodeValid()
+        constexpr uintptr_t CodeGenerator_GenerateNewCode = 0x47FDD70;         // public void GenerateNewCode()
         // MicrophoneManagerLetsSing.OnMobileDisconnect passes the phone's microphone to MicrophoneDisconnect without a check, and that reads
         // microphone+0x30: a phone that leaves without a microphone (one that never sent audio, or a friend's virtual phone after its song)
         // closed the game (Switch and Android, 2026-12-09)
@@ -51,6 +57,8 @@ namespace {
     /* Nowhere: the request fails at once and never reaches the official server; HandleResponse supplies the code. */
     constexpr const char *LOCAL_URL = "https://127.0.0.1:9/consoleconnect";
 
+    std::atomic<bool> s_valid{false};            // the game's code is valid (its generator's Update, main thread)
+    std::atomic<long long> s_wanted{0};          // a phone asked for the code when there was none (ms)
     char s_code[16] = {};
     int s_port = 0;
     volatile bool s_ready = false;
@@ -213,6 +221,24 @@ HOOK_DEFINE_TRAMPOLINE(DebugAudio) {      // LiteNetMobile.OnReceiveData(NetData
 };
 #endif
 
+HOOK_DEFINE_TRAMPOLINE(CodeGeneratorUpdate) {
+    static void Callback(void *self, void *method) {
+        LS_FIRST("CodeGeneratorUpdate");
+        Orig(self, method);
+        if (!self) return;
+        bool valid = Game<bool (*)(void *, void *)>(off::CodeGenerator_get_CodeValid)(self, nullptr);
+        s_valid = valid;
+        static long long last = 0;
+        long long now = net::NowMs(), wanted = s_wanted;
+        if (!valid && wanted && now - wanted < 10000 && now - last > 5000) {
+            last = now;
+            s_wanted = 0;
+            Log("[companion] el código había caducado y un celular lo busca: genero uno nuevo");
+            Game<void (*)(void *, void *)>(off::CodeGenerator_GenerateNewCode)(self, nullptr);
+        }
+    }
+};
+
 void Install() {
 #ifdef COMPANION_DEBUG
     DebugAudio::InstallAtOffset(0x4748E00);
@@ -223,10 +249,17 @@ void Install() {
     CodeSignedIn::InstallAtOffset(off::CodeGenerator_SignedIn);
     RequestCode::InstallAtOffset(off::ConsoleConnector_RequestCode);
     CodeResponse::InstallAtOffset(off::WebCodeRequestRequest_HandleResponse);
+    CodeGeneratorUpdate::InstallAtOffset(off::CodeGenerator_Update);
 }
 
 bool Info(char *code, size_t size, int *port) {
     if (!s_ready) return false;
+    if (!s_valid) {   // expired: a new one comes in a moment (the phone asks again)
+        s_wanted = net::NowMs();
+        code[0] = 0;
+        *port = s_port;
+        return true;
+    }
     snprintf(code, size, "%s", s_code);
     *port = s_port;
     return true;
