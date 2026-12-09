@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace remote {
@@ -32,6 +33,11 @@ namespace {
         constexpr ptrdiff_t PlayerStats_ScoreMax = 0x28;
         constexpr ptrdiff_t Linkable_value = 0x10;
         constexpr ptrdiff_t List_items = 0x10, List_size = 0x18, Array_items = 0x20;
+        // PlayerController: the voice analysis of one player (letssing-port/docs/07_RE_TONO_Y_FEAT.md)
+        constexpr ptrdiff_t PlayerController_Player = 0x20;
+        constexpr ptrdiff_t PlayerController_time = 0xB0;          // analysis time, s (song time minus the microphone delay)
+        constexpr ptrdiff_t PlayerController_energy = 0xC4;
+        constexpr ptrdiff_t PlayerController_quality = 0xC8;
     }
 
     // LiteNetLib 0.9.5 packet properties and the game's message types (letssing-port/docs/05_COMPANION_RE.md)
@@ -63,11 +69,17 @@ namespace {
         std::atomic<int> player{-1};      // 0-3 once the game assigned it
         std::atomic<int> pct10{0};        // friend's score, tenths of a percent
         std::atomic<long long> sing_until{0};
+        std::atomic<bool> before{false};  // in the room's order before this console (the host first)
+        // the friend's voice: the room thread writes, the main thread reads (one writer, one reader)
+        struct Tone { int t, hz10, e, q; };
+        static constexpr unsigned TONES = 256;
+        Tone tones[TONES];
+        std::atomic<unsigned> tone_w{0};
     };
 
     Mic s_mics[MAX];
     net::Lock s_lock;                   // guards id/name/wanted
-    std::atomic<bool> s_join{false};
+    std::atomic<unsigned> s_join{0};            // virtual phones (bits) that take the next free players
     std::atomic<int> s_count{0};
     bool s_started = false;
     std::atomic<long long> s_last_select{0};       // last frame of the player selection
@@ -285,10 +297,11 @@ namespace {
             bool ready = companion::Info(code, sizeof code, &port) && port > 0;
 
             // the friends take the next free players one after another
-            if (s_join.exchange(false)) {
+            if (unsigned join = s_join.exchange(0)) {
                 long long start = now;
-                for (auto &m : s_mics) {
-                    if (m.state == 2 && m.player < 0) {
+                for (int k = 0; k < MAX; k++) {
+                    Mic &m = s_mics[k];
+                    if ((join >> k & 1) && m.state == 2 && m.player < 0) {
                         m.sing_until = start + SING_MS;
                         start += SING_MS + 1500;     // the next one after the avatar popup of this one
                     }
@@ -384,6 +397,7 @@ void SetFriends(const Friend *list, int count) {
             if (s_mics[k].wanted && !std::strcmp(s_mics[k].id, list[i].id)) {
                 keep[k] = true;
                 snprintf(s_mics[k].name, sizeof s_mics[k].name, "%s", list[i].name);
+                s_mics[k].before = list[i].before;
             }
         }
     }
@@ -400,6 +414,7 @@ void SetFriends(const Friend *list, int count) {
                 snprintf(s_mics[k].id, sizeof s_mics[k].id, "%s", list[i].id);
                 snprintf(s_mics[k].name, sizeof s_mics[k].name, "%s", list[i].name);
                 s_mics[k].pct10 = 0;
+                s_mics[k].before = list[i].before;
                 s_mics[k].wanted = true;
                 found = true;
             }
@@ -420,49 +435,66 @@ void SetScore(const char *id, float pct) {
     Unlock();
 }
 
+namespace {
+    unsigned Unassigned(int group) {   // virtual phones of connected friends without a player: group 0 all, 1 before this console, 2 after
+        unsigned bits = 0;
+        Lock();
+        for (int k = 0; k < MAX; k++) {
+            const Mic &m = s_mics[k];
+            if (!m.wanted || m.player >= 0) continue;
+            if (group == 1 && !m.before) continue;
+            if (group == 2 && m.before) continue;
+            bits |= 1u << k;
+        }
+        Unlock();
+        return bits;
+    }
+
+    void Join(unsigned bits, const char *why) {
+        if (!bits) return;
+        s_join |= bits;
+        Log("[remoto] %s", why);
+    }
+}
+
 void RequestJoin() {
-    if (!s_select_classic) {
-        Log("[remoto] los amigos solo entran como jugadores en Classic");
-        return;
-    }
-    if (s_count > Joined()) {
-        s_join = true;
-        Log("[remoto] los amigos de la sala toman los siguientes jugadores");
-    }
+    Join(Unassigned(0), "los amigos de la sala toman los siguientes jugadores");
 }
 
 void PlayerSelectionFrame(u64 buttons, bool classic) {
     constexpr u64 ZL = 1ull << 8, ZR = 1ull << 9;
     constexpr long long AUTO_JOIN_MS = 5000;   // the people at home sing first; then the friends join by themselves
+    constexpr long long FIRST_JOIN_MS = 1000;  // Feat: the friends before this console in the room join first
     static long long steady_since = 0;          // the selection running without a popup (its UpdateVx every frame)
-    static bool auto_done = false;
+    static bool auto_done = false, first_done = false;
     long long now = net::NowMs();
     if (now - s_last_select > 3000) {           // a new visit to the player selection
-        auto_done = false;
+        auto_done = first_done = false;
         steady_since = now;
-        Log("[remoto] selección de jugadores (%d amigo(s) en la sala)", (int)s_count);
+        Log("[remoto] selección de jugadores, %s (%d amigo(s) en la sala)", classic ? "Classic" : "Feat", (int)s_count);
     } else if (now - s_last_select > 300) {     // an avatar popup or calibration stopped the screen for a moment
         steady_since = now;
     }
     s_last_select = now;
     s_select_classic = classic;
     bool combo = (buttons & ZL) && (buttons & ZR);
-    if (!classic) {             // Feat: teams of two; a friend's score has nowhere to go
-        s_combo_was = combo;
-        return;
-    }
     if (combo && !s_combo_was) {
-        auto_done = true;
+        auto_done = first_done = true;
         RequestJoin();
-    } else if (!auto_done && s_count > Joined() && now - steady_since >= AUTO_JOIN_MS) {
+    } else if (!classic && !first_done && now - steady_since >= FIRST_JOIN_MS) {
+        // Feat shares the song's parts by player number, the same way in every house: the players must have the
+        // same numbers everywhere, so the friends who come before this console in the room take the first ones
+        first_done = true;
+        Join(Unassigned(1), "Feat: primero los amigos que van antes en la sala");
+    } else if (!auto_done && (classic || first_done) && now - steady_since >= AUTO_JOIN_MS) {
         auto_done = true;
-        RequestJoin();
+        Join(Unassigned(classic ? 0 : 2), "los amigos de la sala toman los siguientes jugadores");
     }
     s_combo_was = combo;
 }
 
 bool InPlayerSelection() {
-    return net::NowMs() - s_last_select < 1500 && s_select_classic;
+    return net::NowMs() - s_last_select < 1500;
 }
 
 bool IsFriendPlayer(int index) {
@@ -515,7 +547,7 @@ namespace {
 void ApplyScores(void *ingame, bool classic) {
     s_last_song = net::NowMs();
     s_classic = classic;
-    if (!ingame || Joined() == 0) return;
+    if (!ingame || Joined() == 0 || !classic) return;   // Feat: the friend's voice does it (Voice)
     void *setter = At<void *>(ingame, off::InGame_ingameLayoutSetter);
     void *list = setter ? At<void *>(setter, off::IngameLayoutSetter_Players) : nullptr;
     if (!list) return;
@@ -561,7 +593,7 @@ void ApplyScores(void *ingame, bool classic) {
 }
 
 void BeforeCompile(void *stats) {
-    if (!stats || Joined() == 0) return;
+    if (!stats || Joined() == 0 || !s_classic) return;
     int index = At<int>(stats, off::PlayerStats_Index);
     for (auto &m : s_mics) {
         if (m.player != index) continue;
@@ -591,6 +623,117 @@ void BeforeTeamCompile(void *team) {
         RawSet(At<void *>(team, off::TeamStats_ScoreTeamMax), most);
         RawSet(At<void *>(team, off::TeamStats_ScoreTeam), (int)((long long)most * m.pct10 / 1000));
         return;
+    }
+}
+
+namespace {
+    constexpr float FRIEND_DELAY_S = 0.5f;   // a friend's voice arrives this late: their microphone, ~100 ms batches, the network
+    constexpr int MATCH_MS = 70;             // a friend's sample serves a frame this close in time
+    Mic::Tone s_mine[64];                    // this console's voice since the last TakeTone (main thread)
+    int s_mine_n = 0;
+
+    int PlayerOf(void *controller) {
+        void *player = controller ? At<void *>(controller, off::PlayerController_Player) : nullptr;
+        return player ? At<int>(player, off::Player_Index) : -1;
+    }
+
+    Mic *FriendAt(int index) {
+        if (index < 0) return nullptr;
+        for (auto &m : s_mics) {
+            if (m.player == index) return &m;
+        }
+        return nullptr;
+    }
+
+    int FirstLocal() {   // the first player who sings in this house
+        for (int i = 0; i < 4; i++) {
+            if (!FriendAt(i)) return i;
+        }
+        return -1;
+    }
+
+    float &F(void *object, ptrdiff_t offset) { return *reinterpret_cast<float *>(reinterpret_cast<uintptr_t>(object) + offset); }
+}
+
+void Voice(void *controller, float *hz) {
+    int index = PlayerOf(controller);
+    if (index < 0 || index > 3) return;
+    int t = (int)(F(controller, off::PlayerController_time) * 1000.0f);
+    if (Mic *m = Joined() ? FriendAt(index) : nullptr) {
+        unsigned w = m->tone_w.load(std::memory_order_acquire);
+        int best = MATCH_MS + 1;
+        const Mic::Tone *found = nullptr;
+        for (unsigned k = 1; k <= 64 && k <= w; k++) {
+            const Mic::Tone &x = m->tones[(w - k) % Mic::TONES];
+            int d = x.t > t ? x.t - t : t - x.t;
+            if (d < best) {
+                best = d;
+                found = &x;
+            }
+        }
+        static int frames = 0, hits = 0;
+        static long long last_log = 0;
+        frames++;
+        if (found) {   // as if the friend sang into this player's microphone; without a sample the phone's silence stays
+            F(controller, off::PlayerController_energy) = found->e / 1000.0f;
+            F(controller, off::PlayerController_quality) = found->q / 1000.0f;
+            *hz = found->hz10 / 10.0f;
+            hits++;
+        }
+        long long now = net::NowMs();
+        if (now - last_log >= 10000) {
+            Log("[remoto] voz de %s en el jugador %d: %d de %d cuadros (t %d ms, %u muestras)", m->name, index + 1, hits,
+                frames, t, w);
+            frames = hits = 0;
+            last_log = now;
+        }
+        return;
+    }
+    if (index != FirstLocal()) return;
+    if (s_mine_n == 64) s_mine_n = 0;   // nobody took them (no room song): start again
+    s_mine[s_mine_n++] = {t, (int)(*hz * 10.0f), (int)(F(controller, off::PlayerController_energy) * 1000.0f),
+                          (int)(F(controller, off::PlayerController_quality) * 1000.0f)};
+}
+
+bool FriendOffset(void *player, float *offset) {
+    if (!player || Joined() == 0 || !FriendAt(At<int>(player, off::Player_Index))) return false;
+    *offset = FRIEND_DELAY_S;
+    return true;
+}
+
+int TakeTone(char *out, size_t size) {
+    size_t k = 0;
+    out[0] = 0;
+    for (int i = 0; i < s_mine_n; i++) {
+        const Mic::Tone &x = s_mine[i];
+        int n = snprintf(out + k, size - k, "%s%d,%d,%d,%d", k ? ";" : "", x.t, x.hz10 < 0 ? 0 : x.hz10, x.e, x.q);
+        if (n <= 0 || k + n >= size) break;
+        k += n;
+    }
+    s_mine_n = 0;
+    return (int)k;
+}
+
+void AddTone(const char *id, const char *v) {
+    Mic *m = nullptr;
+    Lock();
+    for (auto &x : s_mics) {
+        if (x.wanted && !std::strcmp(x.id, id)) m = &x;
+    }
+    Unlock();
+    if (!m || !v) return;
+    while (*v) {
+        int f[4] = {0, 0, 0, 0}, n = 0;
+        while (*v && *v != ';' && n < 4) {
+            f[n++] = (int)std::strtol(v, const_cast<char **>(&v), 10);
+            if (*v == ',') v++;
+        }
+        while (*v && *v != ';') v++;
+        if (*v == ';') v++;
+        if (n < 4) continue;
+        unsigned w = m->tone_w.load(std::memory_order_relaxed);
+        m->tones[w % Mic::TONES] = {f[0], f[1], f[2], f[3]};
+        m->tone_w.store(w + 1, std::memory_order_release);
     }
 }
 

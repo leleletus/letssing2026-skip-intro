@@ -45,6 +45,7 @@ namespace {
     constexpr u64 BUTTON_ZL = 1ull << 8, BUTTON_ZR = 1ull << 9;
     constexpr long long HOLD_MAX_MS = 10 * 60 * 1000;   // never hold a song longer than this
     constexpr long long SCORE_EVERY_MS = 500;
+    constexpr long long TONE_EVERY_MS = 100;
     constexpr long long PING_EVERY_MS = 2000;
 
     struct Config {
@@ -253,11 +254,12 @@ namespace {
     }
 
     /* The other games of the room ("games":[{...},...]) as remote::Friend, without this one */
-    int ParseFriends(const char *line, remote::Friend *out, int max) {
+    int ParseFriends(const char *line, const char *host, remote::Friend *out, int max) {
         const char *p = JsonValue(line, "games");
         if (!p || *p != '[') return 0;
         const char *end = JsonEnd(p);
         int n = 0;
+        bool me_seen = false, me_host = host && s_id[0] && !std::strcmp(host, s_id);
         p++;
         while (p && end && p < end && n < max) {
             const char *obj = std::strchr(p, '{');
@@ -275,7 +277,13 @@ namespace {
                     JsonStr(item, "name", name, sizeof name);
                     snprintf(out[n].id, sizeof out[n].id, "%s", id);
                     snprintf(out[n].name, sizeof out[n].name, "%s", name);
+                    // the room's order with the host first: before this console if it is the host, or if neither
+                    // is the host and it joined the room earlier
+                    bool is_host = host && !std::strcmp(id, host);
+                    out[n].before = !me_host && (is_host || !me_seen);
                     n++;
+                } else if (s_id[0] && !std::strcmp(id, s_id)) {
+                    me_seen = true;
                 }
             }
             p = close + 1;
@@ -322,7 +330,11 @@ namespace {
             JsonStr(line, "host", host, sizeof host);
             s_host = s_id[0] && !std::strcmp(host, s_id);
             remote::Friend friends[remote::MAX];
-            remote::SetFriends(friends, ParseFriends(line, friends, remote::MAX));
+            remote::SetFriends(friends, ParseFriends(line, host, friends, remote::MAX));
+        } else if (IsType(line, "tone")) {
+            static char v[2100];
+            char from[16];
+            if (JsonStr(line, "from", from, sizeof from) && JsonStr(line, "v", v, sizeof v)) remote::AddTone(from, v);
         } else if (IsType(line, "scores")) {
             char from[16];
             if (JsonStr(line, "from", from, sizeof from)) remote::SetScore(from, BestPct(line));
@@ -691,6 +703,12 @@ void Frame(void *ingame, StartSongFn start_song, u64 buttons) {
     float clock = At<float>(ingame, off::InGame_karaokeTime);
     float end = At<float>(ingame, off::InGame_songEnd);
     bool ended = end > 0.0f && clock >= end - 0.25f;
+    static long long last_tone = 0;
+    if (now - last_tone >= TONE_EVERY_MS && remote::Count() > 0) {   // this house's voice, for the friends' screens
+        char v[440];
+        if (remote::TakeTone(v, sizeof v) > 0) Queue("{\"t\":\"tone\",\"v\":\"%s\"}", v);
+        last_tone = now;
+    }
     if (ended || now - s_last_score >= SCORE_EVERY_MS) {
         char scores[400];
         ScoresJson(ingame, scores, sizeof scores);

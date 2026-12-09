@@ -1,6 +1,9 @@
 #!/bin/bash
 # Builds the mod from scratch and packs the zip for the SD card.
 #   ./build.sh            -> dist/letssing2026_saltar_intro.zip (and dist/atmosphere/...)
+#   ./build.sh --static   -> dist-static/: the same mod with its hooks patched into main beforehand (exefs_patches),
+#                            for hosts that cannot write code once it is loaded (peanuts-native on Android). Needs the
+#                            game's exefs (main, subsdk0, ...) in GAME_EXEFS and python3-lz4 (tools/static_hooks.py)
 # Needs: git, make, python3 and devkitA64 with npdmtool (devkitPro; DEVKITPRO defaults to /opt/devkitpro).
 set -euo pipefail
 
@@ -9,6 +12,9 @@ EXLAUNCH_COMMIT="f9f4b0d"
 PROGRAM_ID="0100EE4020D18000"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+STATIC=0
+[ "${1:-}" = "--static" ] && STATIC=1
+[ -n "${GAME_EXEFS:-}" ] || GAME_EXEFS="$HOME/LetsSing/juegos/Let's Sing 2026/extraido/exefs"
 export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
 NPDMTOOL="$(command -v npdmtool || echo "$DEVKITPRO/tools/bin/npdmtool")"
 
@@ -28,6 +34,19 @@ git -C "$BUILD" checkout --quiet --force "$EXLAUNCH_COMMIT"
 git -C "$BUILD" clean --quiet -fdx
 git -C "$BUILD" apply "$ROOT/exlaunch.patch"
 cp "$ROOT/source/"*.cpp "$ROOT/source/"*.hpp "$BUILD/source/program/"
+if [ "$STATIC" = 1 ]; then
+    python3 "$ROOT/tools/static_hooks.py" gen "$ROOT/source" "$GAME_EXEFS" "$BUILD/source/program/exl_static.s"
+    make -C "$BUILD" -j"$(nproc)" C_FLAGS=-DEXL_STATIC_HOOKS
+    OUT="$ROOT/dist-static/atmosphere/contents/$PROGRAM_ID/exefs"
+    rm -rf "$ROOT/dist-static"
+    mkdir -p "$OUT"
+    cp "$BUILD/deploy/subsdk9" "$OUT/subsdk9"
+    "$NPDMTOOL" "$ROOT/npdm/main_npdm.json" "$OUT/main.npdm"
+    python3 "$ROOT/tools/static_hooks.py" ips "$ROOT/source" "$GAME_EXEFS" "$BUILD/$(basename "$BUILD").elf" \
+        "$ROOT/dist-static/atmosphere/exefs_patches/letssing_mod"
+    echo "Done: $ROOT/dist-static"
+    exit 0
+fi
 make -C "$BUILD" -j"$(nproc)"
 
 OUT="$ROOT/dist/atmosphere/contents/$PROGRAM_ID/exefs"

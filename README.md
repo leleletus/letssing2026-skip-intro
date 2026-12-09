@@ -156,8 +156,19 @@ virtual" por amigo al sistema de micrófonos de celular del juego:
 3. Durante la canción, su puntaje es el que manda su consola, cada medio segundo: se ve avanzar en la barra de abajo.
 4. En los resultados aparece con su puntaje, su porcentaje y su medalla, como si cantara a tu lado.
 
-Su línea de notas queda vacía (la voz no viaja por internet, solo el puntaje). Si un amigo tiene varios jugadores en su
-casa, se muestra el de mejor puntaje. Solo en Classic: en Feat (equipos de dos) los amigos no entran como jugadores.
+**Su voz en tu pantalla (v10).** Cada consola manda el análisis de la voz de su primer jugador (tono, energía y
+calidad, unas 10 veces por segundo, muy pocos datos) y tu juego lo usa como si tu amigo cantara en tu micrófono, medio
+segundo más tarde (lo que tarda en llegar): su línea se dibuja en su pentagrama y sus notas se encienden. El juego
+compensa ese medio segundo igual que el retraso de cualquier micrófono, así que la línea cae en su sitio. En Classic su
+puntaje sigue siendo el real de su consola. Si un amigo tiene varios jugadores en su casa, viaja la voz del primero y se
+muestra el mejor puntaje.
+
+**Feat (v10).** En Feat todos son un mismo equipo y las partes se reparten por número de jugador, igual en todas las
+casas. Por eso los jugadores entran en el orden de la sala, primero quien creó la sala: en su casa cantan primero los
+de casa y a los 5 segundos entran los amigos; en las demás casas, al entrar a la selección aparece primero quien creó
+la sala y después cantan los de casa. Con la voz de cada uno en todas las pantallas, sus partes llenan el medidor del
+equipo y los objetos, corazones y medalla salen igual que si estuvieran juntos.
+
 Opcional: una sala fija en `sd:/letssing/duo.ini` (`server=<IP>`, `port=47900`, `name=Ana`, `code=FAMILIA`).
 
 ## Instalar / quitar
@@ -237,6 +248,22 @@ Los nombres de las funciones no cambian entre versiones, pero sus direcciones s�
    (`mics::MaxMicrophonesInst`); el mod solo la cambia si encuentra la original, así que en otra versión no toca nada.
 3. Rehaz `main.npdm` con el de la versión nueva (ver arriba). Actualiza el build ID y la versión en este README.
 
+## Idioma (v10)
+
+- El juego solo reconocía los códigos exactos "es", "fr", "de"...: una consola en **Español (Latinoamérica)**
+  ("es-419") o francés de Canadá arrancaba en inglés. Ahora cualquier español es español y cualquier francés, francés.
+- En una partida nueva el juego pregunta el idioma una vez (FRANÇAIS, ENGLISH, DEUTSCH, ESPAÑOL, POLSKI) con el
+  cursor siempre en FRANÇAIS. Ahora el cursor empieza en el idioma de tu consola; tú eliges igual.
+- El juego trae cinco idiomas de interfaz: francés, inglés, alemán, español y polaco (italiano y japonés salen en
+  inglés).
+
+## Android (v10, variante de ganchos fijos)
+
+`./build.sh --static` compila el mismo mod para emuladores que no dejan escribir código del juego mientras corre
+(peanuts-native en Android): los saltos a las funciones del mod se escriben antes, con un parche del ejecutable
+(`dist-static/atmosphere/exefs_patches/letssing_mod/<build id>.ips`), y el módulo trae sus trampolines
+(`tools/static_hooks.py`). En la consola y en Lichii funciona igual.
+
 ## Pendiente
 
 - Que el video salte directo: ahora, tras el salto, se pone al día en un momento (se ve avanzar rápido) y luego sigue
@@ -255,6 +282,7 @@ Los nombres de las funciones no cambian entre versiones, pero sus direcciones s�
 | v7 (2026-12-08, sin publicar) | Let's Sing 2026 v131072 | Modo dúo con grupo fijo en `duo.ini` (reemplazado por la v8) |
 | v8 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | El código del celular como micrófono lo genera la consola (sin el servidor oficial) y la app CantaMic es un micrófono real del juego. Salas a distancia con código, salida sincronizada y puntajes en vivo. Probado en emulador; falta en la consola |
 | v9 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | Los amigos de la sala entran como jugadores de tu juego, con su puntaje real en vivo y en los resultados (medalla incluida). Arreglado un bloqueo de los hilos de red (cerrojo con prioridades). Puntajes cada medio segundo. Probado en emulador |
+| v10 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | La voz de cada amigo se ve en su pentagrama (tono inyectado en el análisis del juego, medio segundo de retraso compensado). Amigos también en Feat, en el mismo orden en todas las casas. Idioma: es-419/fr-CA reconocidos y el selector de la primera partida empieza en el idioma de la consola. Variante de ganchos fijos para Android (`--static`). Probado en emulador |
 
 ## Licencia
 

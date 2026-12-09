@@ -2,6 +2,7 @@
 #include "duo.hpp"
 #include "companion.hpp"
 #include "remote.hpp"
+#include "lang.hpp"
 #include <cstring>
 #include <initializer_list>
 
@@ -46,6 +47,8 @@ namespace offsets {
     constexpr uintptr_t PlayerStats_CompileData = 0x46B6740;     // end of a song: percentage and medal from the score
     constexpr uintptr_t TeamStats_TeamInit = 0x46B6CA0;          // each team (in Classic, each player) of a song
     constexpr uintptr_t TeamStats_CompileData = 0x46B6EE0;       // the team's percentage and medal: what Result shows
+    constexpr uintptr_t PlayerController_ComputeVoiceMidiPitch = 0x47D1E60;  // each frame, each player: Hz to the note
+    constexpr uintptr_t Player_get_MicrophoneOffset = 0x47D8A80;              // the player's microphone delay, s
     constexpr uintptr_t GameManager_get_Instance = 0x4580350;
     constexpr uintptr_t SortManager_get_Instance = 0x45A5D80;
     constexpr uintptr_t SortManager_get_CurrentSortType = 0x45A62D0;  // 0 = Recommended
@@ -533,6 +536,21 @@ HOOK_DEFINE_TRAMPOLINE(TeamCompile) {   // TeamStats.CompileData: what the resul
     }
 };
 
+HOOK_DEFINE_TRAMPOLINE(VoicePitch) {   // the voice analysis of each player: this house's goes to the friends, theirs comes in
+    static void Callback(void *self, float hz, void *method) {
+        remote::Voice(self, &hz);
+        Orig(self, hz, method);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(MicOffset) {    // a friend's voice comes late: the game reads their player's analysis that much later
+    static float Callback(void *self, void *method) {
+        float offset;
+        if (remote::FriendOffset(self, &offset)) return offset;
+        return Orig(self, method);
+    }
+};
+
 HOOK_DEFINE_TRAMPOLINE(ClassicUpdate) {
     static void Callback(void *self, void *method) {
         if (self) {
@@ -818,6 +836,7 @@ HOOK_DEFINE_TRAMPOLINE(MicFormat) {
     }
 };
 
+#ifndef EXL_STATIC_HOOKS   // static build (Android): peanuts has its own microphones and the 4-microphone cut in its profile
 static void InstallMicrophones() {
     // four microphones instead of two, only on this build (the original instruction must be there)
     uintptr_t at = exl::util::modules::GetTargetOffset(mics::MaxMicrophonesInst);
@@ -836,9 +855,12 @@ static void InstallMicrophones() {
     MicChannels::InstallAtFuncPtr(&nn::audio::GetAudioInChannelCount);
     MicFormat::InstallAtFuncPtr(&nn::audio::GetAudioInSampleFormat);
 }
+#endif
 
 extern "C" void exl_main(void *x0, void *x1) {
-    exl::hook::Initialize();
+#ifndef EXL_STATIC_HOOKS
+    exl::hook::Initialize();   // the static build's hooks are patched into main before it loads (static_hooks.cpp)
+#endif
     ClassicUpdate::InstallAtOffset(offsets::InGameClassic_UpdateVx);
     SimpleUpdate::InstallAtOffset(offsets::InGameSimple_UpdateVx);
     SongsScreenUpdate::InstallAtOffset(offsets::SongsScreen_UpdateVx);
@@ -849,7 +871,12 @@ extern "C" void exl_main(void *x0, void *x1) {
     StatsCompile::InstallAtOffset(offsets::PlayerStats_CompileData);
     TeamInit::InstallAtOffset(offsets::TeamStats_TeamInit);
     TeamCompile::InstallAtOffset(offsets::TeamStats_CompileData);
+    VoicePitch::InstallAtOffset(offsets::PlayerController_ComputeVoiceMidiPitch);
+    MicOffset::InstallAtOffset(offsets::Player_get_MicrophoneOffset);
+    lang::Install();
+#ifndef EXL_STATIC_HOOKS
     InstallMicrophones();
+#endif
 }
 
 extern "C" NORETURN void exl_exception_entry() {
