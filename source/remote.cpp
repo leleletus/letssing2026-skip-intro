@@ -303,9 +303,9 @@ namespace {
     void Main(void *) {
         static u8 buf[1600];
         long long next = net::NowMs();
+        long long prev_loop = next;   // never a function-local static with a runtime value here (thread-safe init guard)
         for (;;) {
             long long now = net::NowMs();
-            static long long prev_loop = now;
             long long loop_dt = now - prev_loop;
             prev_loop = now;
             char code[16] = "";

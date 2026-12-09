@@ -548,6 +548,7 @@ namespace {
 
     void LinkMain(void *) {
         int fd = -1;
+    reopen:
         for (;;) {
             fd = nn::socket::Socket(2, 2, 0);   // AF_INET, SOCK_DGRAM
             SockAddrIn any = { sizeof(SockAddrIn), 2, (u16)((LINK_PORT >> 8) | ((LINK_PORT & 0xFF) << 8)), 0, {} };
@@ -560,14 +561,25 @@ namespace {
         }
         Log("[duo] esperando la app en el puerto UDP %d", LINK_PORT);
         static char msg[1024], reply[512];
+        int errors = 0;
         for (;;) {
             SockAddrIn from = {};
             unsigned int from_len = sizeof from;
             long n = nn::socket::RecvFrom(fd, msg, sizeof msg - 1, 0, reinterpret_cast<::sockaddr *>(&from), &from_len);
             if (n <= 0) {
+                // a socket that keeps failing (the system's network restarted, the socket closed under us) is opened
+                // again: without it the phone app could never reach this console
+                if (++errors >= 20) {
+                    Log("[duo] el puerto UDP %d dejó de funcionar (error %d): lo abro de nuevo", LINK_PORT,
+                        nn::socket::GetLastError());
+                    nn::socket::Close(fd);
+                    fd = -1;
+                    goto reopen;
+                }
                 svcSleepThread(100000000ll);
                 continue;
             }
+            errors = 0;
             msg[n] = 0;
             int len = 0;
             if (!std::strncmp(msg, "LSLINK1 FIND", 12)) {
