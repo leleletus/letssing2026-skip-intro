@@ -1,4 +1,5 @@
 #include "lib.hpp"
+#include "modlog.hpp"
 #include "duo.hpp"
 #include "companion.hpp"
 #include "remote.hpp"
@@ -479,6 +480,7 @@ namespace {
 
 HOOK_DEFINE_TRAMPOLINE(SongsScreenUpdate) {
     static void Callback(void *self, void *method) {
+        LS_FIRST("SongsScreenUpdate");
         duo::Install();  // once: the duo mode connects while the songs are chosen
         if (self && RandomTick(self)) {
             return;
@@ -489,6 +491,7 @@ HOOK_DEFINE_TRAMPOLINE(SongsScreenUpdate) {
 
 HOOK_DEFINE_TRAMPOLINE(StartSong) {           // InGameSimple's (Feat), also reached from Classic's through base.StartSong()
     static void Callback(void *self, void *method) {
+        LS_FIRST("StartSong");
         if (duo::HoldStart(self)) {  // duo mode (v7): the room gives the start, see duo.hpp
             return;
         }
@@ -499,6 +502,7 @@ HOOK_DEFINE_TRAMPOLINE(StartSong) {           // InGameSimple's (Feat), also rea
 
 HOOK_DEFINE_TRAMPOLINE(ClassicStartSong) {
     static void Callback(void *self, void *method) {
+        LS_FIRST("ClassicStartSong");
         if (duo::HoldStart(self)) {
             return;
         }
@@ -509,6 +513,7 @@ HOOK_DEFINE_TRAMPOLINE(ClassicStartSong) {
 
 HOOK_DEFINE_TRAMPOLINE(PlayerSelectionUpdate) {   // PlayerSelection4P.UpdateVx: ZL+ZR adds the room's friends
     static void Callback(void *self, void *method) {
+        LS_FIRST("PlayerSelectionUpdate");
         void *manager = reinterpret_cast<GetInstanceFn>(exl::util::modules::GetTargetOffset(
             offsets::GameManager_get_Instance))(nullptr);
         int mode = manager ? At<int>(manager, offsets::GameManager_CurrentGameMode) : 1;
@@ -519,6 +524,7 @@ HOOK_DEFINE_TRAMPOLINE(PlayerSelectionUpdate) {   // PlayerSelection4P.UpdateVx:
 
 HOOK_DEFINE_TRAMPOLINE(StatsCompile) {   // PlayerStats.CompileData: percentage and medal at the end of the song
     static void Callback(void *self, void *method) {
+        LS_FIRST("StatsCompile");
         remote::BeforeCompile(self);
         Orig(self, method);
     }
@@ -526,6 +532,7 @@ HOOK_DEFINE_TRAMPOLINE(StatsCompile) {   // PlayerStats.CompileData: percentage 
 
 HOOK_DEFINE_TRAMPOLINE(TeamInit) {   // TeamStats.TeamInit(index): each team of the song
     static void Callback(void *self, int index, void *method) {
+        LS_FIRST("TeamInit");
         Orig(self, index, method);
         remote::OnTeamInit(self);
     }
@@ -533,6 +540,7 @@ HOOK_DEFINE_TRAMPOLINE(TeamInit) {   // TeamStats.TeamInit(index): each team of 
 
 HOOK_DEFINE_TRAMPOLINE(TeamCompile) {   // TeamStats.CompileData: what the results screen shows
     static void Callback(void *self, void *method) {
+        LS_FIRST("TeamCompile");
         remote::BeforeTeamCompile(self);
         Orig(self, method);
     }
@@ -540,6 +548,7 @@ HOOK_DEFINE_TRAMPOLINE(TeamCompile) {   // TeamStats.CompileData: what the resul
 
 HOOK_DEFINE_TRAMPOLINE(VoicePitch) {   // the voice analysis of each player: this house's goes to the friends, theirs comes in
     static void Callback(void *self, float hz, void *method) {
+        LS_FIRST("VoicePitch");
         remote::Voice(self, &hz);
         Orig(self, hz, method);
     }
@@ -547,6 +556,7 @@ HOOK_DEFINE_TRAMPOLINE(VoicePitch) {   // the voice analysis of each player: thi
 
 HOOK_DEFINE_TRAMPOLINE(MicOffset) {    // a friend's voice comes late: the game reads their player's analysis that much later
     static float Callback(void *self, void *method) {
+        LS_FIRST("MicOffset");
         float offset;
         if (remote::FriendOffset(self, &offset)) return offset;
         return Orig(self, method);
@@ -557,6 +567,7 @@ HOOK_DEFINE_TRAMPOLINE(TeamFeatUpdate) {
     // Feat's team reads +0x70 every frame and it is only set when the song starts: while a room holds the start (duo
     // mode) the frame ran on a null and the game closed (Switch, 2026-12-08). Nothing to update before the start
     static void Callback(void *self, void *method) {
+        LS_FIRST("TeamFeatUpdate");
         if (self && !*reinterpret_cast<void **>(reinterpret_cast<uintptr_t>(self) + offsets::TeamFeatController_sections))
             return;
         Orig(self, method);
@@ -565,6 +576,7 @@ HOOK_DEFINE_TRAMPOLINE(TeamFeatUpdate) {
 
 HOOK_DEFINE_TRAMPOLINE(ClassicUpdate) {
     static void Callback(void *self, void *method) {
+        LS_FIRST("ClassicUpdate");
         if (self) {
             duo::Frame(self, &ClassicStartSong::Start, AllButtons());
         }
@@ -578,6 +590,7 @@ HOOK_DEFINE_TRAMPOLINE(ClassicUpdate) {
 
 HOOK_DEFINE_TRAMPOLINE(SimpleUpdate) {
     static void Callback(void *self, void *method) {
+        LS_FIRST("SimpleUpdate");
         bool feat = self && IsClassName(self, "InGameFeat");  // not Career's Feat and Duel, nor the singing class
         if (feat) {
             duo::Frame(self, &StartSong::Start, AllButtons());
@@ -671,6 +684,7 @@ namespace mics {
 
 HOOK_DEFINE_TRAMPOLINE(MicList) {
     static int Callback(nn::audio::AudioInInfo *info, int n) {
+        LS_FIRST("MicList");
         static nn::audio::AudioInInfo real[8];
         int count = Orig(real, 8), out = 0;
         for (int i = 0; i < count && out < n; i++) {
@@ -687,6 +701,7 @@ HOOK_DEFINE_TRAMPOLINE(MicList) {
 
 HOOK_DEFINE_TRAMPOLINE(MicOpen) {
     static Result Callback(nn::audio::AudioIn *a, const char *name, const nn::audio::AudioInParameter &p) {
+        LS_FIRST("MicOpen");
         if (!mics::SplitInputs || !name || !(mics::IsUsb(name))) return Orig(a, name, p);
         char base[256];
         size_t nl = strnlen(name, sizeof base - 1); memcpy(base, name, nl); base[nl] = 0;
@@ -725,6 +740,7 @@ namespace mics {
 }
 HOOK_DEFINE_TRAMPOLINE(MicAppend) {
     static bool Callback(nn::audio::AudioIn *a, nn::audio::AudioInBuffer *b) {
+        LS_FIRST("MicAppend");
         mics::Virt *v;
         {
             mics::Guard g;
@@ -756,6 +772,7 @@ HOOK_DEFINE_TRAMPOLINE(MicReleased) {
 
 HOOK_DEFINE_TRAMPOLINE(MicStart) {
     static Result Callback(nn::audio::AudioIn *a) {
+        LS_FIRST("MicStart");
         mics::Guard g;
         mics::Virt *v = mics::VirtOf(a);
         if (!v) return Orig(a);
@@ -795,6 +812,7 @@ void mics::Pump(int r) {
 
 HOOK_DEFINE_TRAMPOLINE(MicStop) {
     static void Callback(nn::audio::AudioIn *a) {
+        LS_FIRST("MicStop");
         {
             mics::Guard g;
             mics::Virt *v = mics::VirtOf(a);
@@ -814,6 +832,7 @@ HOOK_DEFINE_TRAMPOLINE(MicStop) {
 
 HOOK_DEFINE_TRAMPOLINE(MicClose) {
     static void Callback(nn::audio::AudioIn *a) {
+        LS_FIRST("MicClose");
         {
             mics::Guard g;
             mics::Virt *v = mics::VirtOf(a);
@@ -843,6 +862,7 @@ HOOK_DEFINE_TRAMPOLINE(MicChannels) {
 };
 HOOK_DEFINE_TRAMPOLINE(MicFormat) {
     static nn::audio::SampleFormat Callback(const nn::audio::AudioIn *a) {
+        LS_FIRST("MicFormat");
         { mics::Guard g; if (mics::VirtOf(a)) return static_cast<nn::audio::SampleFormat>(2); }   // PCM16
         return Orig(a);
     }
@@ -890,6 +910,9 @@ extern "C" void exl_main(void *x0, void *x1) {
 #ifndef EXL_STATIC_HOOKS
     InstallMicrophones();
 #endif
+    static const char ready[] = "[mod] ganchos instalados (v10)";
+    svcOutputDebugString(ready, sizeof ready - 1);
+    modlog::Add(ready, sizeof ready - 1);
 }
 
 extern "C" NORETURN void exl_exception_entry() {

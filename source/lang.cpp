@@ -55,6 +55,7 @@ namespace {
 
 HOOK_DEFINE_TRAMPOLINE(SystemLanguage) {
     static int Callback(void *method) {
+        LS_FIRST("SystemLanguage");
         int lang = Orig(method);
         if (lang == En) {   // the game's own answer stands unless the code is a variant of one of its languages
             int mine = FromConsole();
@@ -66,6 +67,7 @@ HOOK_DEFINE_TRAMPOLINE(SystemLanguage) {
 
 HOOK_DEFINE_TRAMPOLINE(ChooserInit) {
     static void Callback(void *self, void *method) {
+        LS_FIRST("ChooserInit");
         auto at = reinterpret_cast<uintptr_t>(self);
         int type = *reinterpret_cast<int *>(at + TutorialPopUp_popUpType);
         void *list = *reinterpret_cast<void **>(at + TutorialPopUp_ChoicesButtons);

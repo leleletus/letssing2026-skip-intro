@@ -41,4 +41,13 @@ int Lines(int first, char *out, int size, int *next) {
     return k;
 }
 
+void First(const char *hook) {
+    char line[80];
+    int n = 0;
+    for (const char *p = "[gancho] "; *p; p++) line[n++] = *p;
+    for (const char *p = hook; *p && n < 78; p++) line[n++] = *p;
+    svcOutputDebugString(line, n);
+    Add(line, n);
+}
+
 }  // namespace modlog

@@ -18,6 +18,17 @@ namespace {
         // neither matters: a console without Nintendo's online service (error 2123-0011) showed no code at all
         constexpr uintptr_t CodeGenerator_NetworkReady = 0x47FE740;            // void (self, int state, MethodInfo*)
         constexpr uintptr_t CodeGenerator_SignedIn = 0x47FE870;                // void (self, uint status, MethodInfo*)
+        // MicrophoneManagerLetsSing.OnMobileDisconnect passes the phone's microphone to MicrophoneDisconnect without a check, and that reads
+        // microphone+0x30: a phone that leaves without a microphone (one that never sent audio, or a friend's virtual phone after its song)
+        // closed the game (Switch and Android, 2026-12-09)
+        constexpr uintptr_t MicrophoneManager_MicrophoneDisconnect = 0x4598010; // static void (Microphone*, MethodInfo*)
+        constexpr uintptr_t MicrophoneManager_OnMobileDisconnect = 0x4598A50;   // static void (IMobile*, MethodInfo*)
+        constexpr uintptr_t MobileHelper_GetMobileMicrophone = 0x4703510;       // static MicrophoneMobile (IMobile*, MethodInfo*)
+        constexpr uintptr_t MicrophoneManager_TypeInfo = 0x8346CD8;             // GOT entry: address of MicrophoneManagerLetsSing's class variable
+        constexpr ptrdiff_t Class_static_fields = 0xB8;                         // its first static: the phones connected
+        constexpr ptrdiff_t Class_cctor_finished = 0xE4;                        // the class's static constructor ran
+        constexpr uintptr_t InitializeRuntimeMetadata = 0x75BE00;               // il2cpp_codegen_initialize_runtime_metadata(slot*): token -> class
+        constexpr uintptr_t RuntimeClassInit = 0x75C050;                        // il2cpp_runtime_class_init(klass)
         constexpr uintptr_t WebCodeRequestRequest_HandleResponse = 0x47508F0;  // object HandleResponse(error, text)
         constexpr uintptr_t String_CreateString = 0x49B8410;                  // string CreateString(sbyte *)
         constexpr uintptr_t IPManager_GetIP = 0x474F9E0;                      // static string GetIP(ADDRESSFAM)
@@ -108,18 +119,56 @@ namespace {
 }
 
 HOOK_DEFINE_TRAMPOLINE(CodeNetworkReady) {
-    static void Callback(void *self, int state, void *method) { Orig(self, 0, method); }
+    static void Callback(void *self, int state, void *method) {
+        LS_FIRST("CodeNetworkReady");
+        Orig(self, 0, method);
+    }
 };
 
 HOOK_DEFINE_TRAMPOLINE(CodeSignedIn) {
     static void Callback(void *self, unsigned status, void *method) {
+        LS_FIRST("CodeSignedIn");
         if (status != 2) Log("[companion] sesión en línea %u: el código se hace igual, en la red de casa", status);
         Orig(self, 2, method);
     }
 };
 
+HOOK_DEFINE_TRAMPOLINE(MicDisconnectGuard) {
+    static void Callback(void *microphone, void *method) {
+        LS_FIRST("MicDisconnectGuard");
+        if (!microphone) {
+            Log("[companion] un celular sin micrófono se desconectó (el juego se habría cerrado)");
+            return;
+        }
+        Orig(microphone, method);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(MobileDisconnectGuard) {
+    // the whole disconnect uses the microphone (disconnect, remove from the list, destroy): without one, only the count of connected phones
+    // goes down, as the game does first
+    static void Callback(void *mobile, void *method) {
+        LS_FIRST("MobileDisconnectGuard");
+        void *mic = mobile ? Game<void *(*)(void *, void *)>(off::MobileHelper_GetMobileMicrophone)(mobile, nullptr) : nullptr;
+        if (mobile && !mic) {
+            // the slot holds a metadata token until the game's code resolves it (the skipped method would have): resolve it the same way
+            void **slot = *Game<void ***>(off::MicrophoneManager_TypeInfo);   // the GOT entry holds the class variable's address
+            if (slot) Game<void (*)(void *)>(off::InitializeRuntimeMetadata)(slot);
+            void *klass = slot ? *slot : nullptr;
+            if (klass && !*reinterpret_cast<int *>(reinterpret_cast<uintptr_t>(klass) + off::Class_cctor_finished))
+                Game<void (*)(void *)>(off::RuntimeClassInit)(klass);
+            void *statics = klass ? *reinterpret_cast<void **>(reinterpret_cast<uintptr_t>(klass) + off::Class_static_fields) : nullptr;
+            if (statics) --*reinterpret_cast<int *>(statics);
+            Log("[companion] se fue un celular sin micrófono (el juego se habría cerrado)");
+            return;
+        }
+        Orig(mobile, method);
+    }
+};
+
 HOOK_DEFINE_TRAMPOLINE(RequestCode) {
     static void Callback(void *self, void *callback, void *sku, void *args, void *method) {
+        LS_FIRST("RequestCode");
         if (self) {
             char port[16];
             ToAscii(At<void *>(self, off::ConsoleConnector_localPort), port, sizeof port);
@@ -148,6 +197,7 @@ HOOK_DEFINE_TRAMPOLINE(CodeResponse) {
 #ifdef COMPANION_DEBUG
 HOOK_DEFINE_TRAMPOLINE(DebugAudio) {      // LiteNetMobile.OnReceiveData(NetDataReader): count and level, once a second
     static void Callback(void *self, void *reader, void *method) {
+        LS_FIRST("DebugAudio");
         static int calls = 0, peak = 0;
         static u64 last = 0;
         u8 *data = At<u8 *>(reader, 0x10);   // NetDataReader._data (byte[])
@@ -179,6 +229,8 @@ void Install() {
 #ifdef COMPANION_DEBUG
     DebugAudio::InstallAtOffset(0x4748E00);
 #endif
+    MicDisconnectGuard::InstallAtOffset(off::MicrophoneManager_MicrophoneDisconnect);
+    MobileDisconnectGuard::InstallAtOffset(off::MicrophoneManager_OnMobileDisconnect);
     CodeNetworkReady::InstallAtOffset(off::CodeGenerator_NetworkReady);
     CodeSignedIn::InstallAtOffset(off::CodeGenerator_SignedIn);
     RequestCode::InstallAtOffset(off::ConsoleConnector_RequestCode);
