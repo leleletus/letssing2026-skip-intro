@@ -91,6 +91,7 @@ namespace {
     long long s_quiet_until = 0;             // main thread: a pause or resume made for a friend is not sent back
     net::Lock s_room_lock;
     char s_room_song[64] = {};               // the room's song while it waits (state "waiting"), else empty
+    bool s_applying_remote = false;          // main thread: pressing Resume for a friend (not sent back)
     bool s_synced = false;                   // main thread: this song started with the room (not alone)
     bool s_releasing = false;                // starting a held song: Classic's StartSong calls the base one, which must pass
 
@@ -804,12 +805,14 @@ void OnPaused(void *ingame) {
 
 void OnResumed(void *ingame) {
     if (!ingame || s_playing != ingame) return;
-    long long now = LocalMs();
-    bool was = s_paused;
-    s_paused = false;
-    if (!was || !Singing(ingame) || now < s_quiet_until) return;
-    Queue("{\"t\":\"ev\",\"k\":\"resume\",\"a\":%.2f}", (double)At<float>(ingame, off::InGame_karaokeTime));
-    Log("[duo] reanudada: la sala también reanuda");
+    s_paused = false;   // the room heard of it when "Resume" was pressed (OnResumePressed)
+}
+
+void OnResumePressed() {
+    // sent when the countdown starts, not after it (ResumeVx): every house counts down at the same time
+    if (!s_paused || !Singing(s_playing) || s_applying_remote) return;
+    Queue("{\"t\":\"ev\",\"k\":\"resume\"}");
+    Log("[duo] reanudar: la sala también reanuda");
 }
 
 bool TakeRemotePause(void *ingame) {
@@ -826,8 +829,11 @@ bool TakeRemoteResume() {
     if (!at) return false;
     s_remote_resume_at = 0;
     if (now - at > 3000 || !s_paused) return false;
-    s_quiet_until = now + 1500;
     return true;
+}
+
+void ApplyingRemote(bool on) {
+    s_applying_remote = on;
 }
 
 bool RoomSong(char *id, size_t size) {

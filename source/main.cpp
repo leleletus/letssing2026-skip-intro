@@ -685,13 +685,22 @@ HOOK_DEFINE_TRAMPOLINE(SimpleResume) {
     }
 };
 
+HOOK_DEFINE_TRAMPOLINE(PauseResumePressed) {
+    static void Callback(void *self, void *method) {
+        LS_FIRST("PauseResumePressed");
+        duo::OnResumePressed();
+        Orig(self, method);
+    }
+};
+
 HOOK_DEFINE_TRAMPOLINE(PauseMenuUpdate) {
     static void Callback(void *self, void *method) {
         LS_FIRST("PauseMenuUpdate");
         Orig(self, method);
         if (self && duo::TakeRemoteResume()) {   // a friend resumed: the same as pressing "Resume" here
-            using OnResumeFn = void (*)(void *self, void *method);
-            Game<OnResumeFn>(offsets::MainPauseLayer_OnResume)(self, nullptr);
+            duo::ApplyingRemote(true);
+            PauseResumePressed::Callback(self, nullptr);
+            duo::ApplyingRemote(false);
         }
     }
 };
@@ -1012,6 +1021,7 @@ extern "C" void exl_main(void *x0, void *x1) {
     SimplePause::InstallAtOffset(offsets::InGameSimple_PauseVx);
     SimpleResume::InstallAtOffset(offsets::InGameSimple_ResumeVx);
     PauseMenuUpdate::InstallAtOffset(offsets::MainPauseLayer_UpdateVx);
+    PauseResumePressed::InstallAtOffset(offsets::MainPauseLayer_OnResume);
     SongsScreenUpdate::InstallAtOffset(offsets::SongsScreen_UpdateVx);
     StartSong::InstallAtOffset(offsets::InGameSimple_StartSong);
     ClassicStartSong::InstallAtOffset(offsets::InGameClassic_StartSong);
