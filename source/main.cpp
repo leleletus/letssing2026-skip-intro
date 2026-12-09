@@ -1,4 +1,7 @@
 #include "lib.hpp"
+#include "duo.hpp"
+#include "companion.hpp"
+#include "remote.hpp"
 #include <cstring>
 #include <initializer_list>
 
@@ -33,10 +36,16 @@ namespace offsets {
     constexpr uintptr_t InGameClassic_UpdateVx = 0x47A2E50;   // public override void UpdateVx()
     constexpr uintptr_t InGameSimple_UpdateVx = 0x47A4700;    // the one InGameFeat runs; ends the song at songEnd
     constexpr uintptr_t InGameSimple_SetTime = 0x47A9C20;     // protected override void SetTime(float time), seconds
+    constexpr uintptr_t InGameSimple_StartSong = 0x47A3590;   // public override void StartSong() (Feat): duo mode holds it
+    constexpr uintptr_t InGameClassic_StartSong = 0x47A3C90;  // public override void StartSong() (Classic)
     constexpr uintptr_t KaraokeManager_get_Instance = 0x45908B0;
     constexpr uintptr_t KaraokeManager_get_KTime = 0x4590970;  // song clock in seconds, follows the audio
 
     constexpr uintptr_t SongsScreen_UpdateVx = 0x46014C0;     // song list of the KaraokeHub, every frame
+    constexpr uintptr_t PlayerSelection4P_UpdateVx = 0x4620DB0;  // player selection (1 to 4 players), every frame
+    constexpr uintptr_t PlayerStats_CompileData = 0x46B6740;     // end of a song: percentage and medal from the score
+    constexpr uintptr_t TeamStats_TeamInit = 0x46B6CA0;          // each team (in Classic, each player) of a song
+    constexpr uintptr_t TeamStats_CompileData = 0x46B6EE0;       // the team's percentage and medal: what Result shows
     constexpr uintptr_t GameManager_get_Instance = 0x4580350;
     constexpr uintptr_t SortManager_get_Instance = 0x45A5D80;
     constexpr uintptr_t SortManager_get_CurrentSortType = 0x45A62D0;  // 0 = Recommended
@@ -49,6 +58,7 @@ namespace offsets {
     constexpr uintptr_t WriteBarrier = 0x75BD30;                // Il2CppCodeGenWriteBarrier(field *, value)
     constexpr uintptr_t String_PlayerSelection4P = 0x85204E0;   // metadata slot of the scene name (a string literal)
 
+    constexpr ptrdiff_t GameManager_CurrentGameMode = 0x50;   // GameModes: 0 Career, 1 Classic, 2 Feat, 3 Fest
     constexpr ptrdiff_t SongsScreen_songsGrid = 0xF8;
     constexpr ptrdiff_t SongsGrid_state = 0x2C;               // 0: covers, 1: details of a cover
     constexpr uintptr_t GridSongCover_get_Song = 0x45EB4F0;
@@ -464,6 +474,7 @@ namespace {
 
 HOOK_DEFINE_TRAMPOLINE(SongsScreenUpdate) {
     static void Callback(void *self, void *method) {
+        duo::Install();  // once: the duo mode connects while the songs are chosen
         if (self && RandomTick(self)) {
             return;
         }
@@ -471,11 +482,66 @@ HOOK_DEFINE_TRAMPOLINE(SongsScreenUpdate) {
     }
 };
 
+HOOK_DEFINE_TRAMPOLINE(StartSong) {           // InGameSimple's (Feat), also reached from Classic's through base.StartSong()
+    static void Callback(void *self, void *method) {
+        if (duo::HoldStart(self)) {  // duo mode (v7): the room gives the start, see duo.hpp
+            return;
+        }
+        Orig(self, method);
+    }
+    static void Start(void *self, void *method) { Orig(self, method); }
+};
+
+HOOK_DEFINE_TRAMPOLINE(ClassicStartSong) {
+    static void Callback(void *self, void *method) {
+        if (duo::HoldStart(self)) {
+            return;
+        }
+        Orig(self, method);
+    }
+    static void Start(void *self, void *method) { Orig(self, method); }
+};
+
+HOOK_DEFINE_TRAMPOLINE(PlayerSelectionUpdate) {   // PlayerSelection4P.UpdateVx: ZL+ZR adds the room's friends
+    static void Callback(void *self, void *method) {
+        void *manager = reinterpret_cast<GetInstanceFn>(exl::util::modules::GetTargetOffset(
+            offsets::GameManager_get_Instance))(nullptr);
+        int mode = manager ? At<int>(manager, offsets::GameManager_CurrentGameMode) : 1;
+        remote::PlayerSelectionFrame(AllButtons(), mode == 1);   // GameModes.Classic
+        Orig(self, method);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(StatsCompile) {   // PlayerStats.CompileData: percentage and medal at the end of the song
+    static void Callback(void *self, void *method) {
+        remote::BeforeCompile(self);
+        Orig(self, method);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(TeamInit) {   // TeamStats.TeamInit(index): each team of the song
+    static void Callback(void *self, int index, void *method) {
+        Orig(self, index, method);
+        remote::OnTeamInit(self);
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(TeamCompile) {   // TeamStats.CompileData: what the results screen shows
+    static void Callback(void *self, void *method) {
+        remote::BeforeTeamCompile(self);
+        Orig(self, method);
+    }
+};
+
 HOOK_DEFINE_TRAMPOLINE(ClassicUpdate) {
     static void Callback(void *self, void *method) {
+        if (self) {
+            duo::Frame(self, &ClassicStartSong::Start, AllButtons());
+        }
         Orig(self, method);
         if (self && IsClassName(self, "InGameClassic")) {  // not its subclasses: Fest (online), Career
             Tick(self);
+            remote::ApplyScores(self, true);   // after the game's own scoring: the friend's score wins
         }
     }
 };
@@ -483,9 +549,13 @@ HOOK_DEFINE_TRAMPOLINE(ClassicUpdate) {
 HOOK_DEFINE_TRAMPOLINE(SimpleUpdate) {
     static void Callback(void *self, void *method) {
         bool feat = self && IsClassName(self, "InGameFeat");  // not Career's Feat and Duel, nor the singing class
+        if (feat) {
+            duo::Frame(self, &StartSong::Start, AllButtons());
+        }
         Orig(self, method);  // may leave the song (results): the song clock is read after it, as in Classic
         if (feat) {
             Tick(self);
+            remote::ApplyScores(self, false);
         }
     }
 };
@@ -498,8 +568,8 @@ HOOK_DEFINE_TRAMPOLINE(SimpleUpdate) {
  *   - FMOD (fmod_output_nnaudio.cpp) lists the inputs with nn::audio::ListAudioIns and records each one in stereo, and the
  *     game averages the two channels into one voice (MicrophoneFmod.Update): two singers on one adapter are one player.
  *     With SplitInputs on, the SDK's AudioIn calls are hooked: every USB input ("uac...") is listed twice, as itself
- *     (its left channel) and as "<name>#R" (its right channel). Both open the same USB input once; each buffer it records is handed to each of the two
- *     with its own channel in both halves, so the game's average is that one voice. FMOD and the game see two microphones,
+ *     (its left channel) and as "<name>#R" (its right channel). Both open the same USB input once; each buffer it
+ *     records is handed to each of the two with its own channel in both halves, so the game's average is that one voice. FMOD and the game see two microphones,
  *     and "hold a note to join" assigns the players as usual, the first singer first.
  *   - A microphone that gives the same signal on both channels (a mono microphone) leaves its "#R" twin silent: it never
  *     takes a player.
@@ -772,6 +842,13 @@ extern "C" void exl_main(void *x0, void *x1) {
     ClassicUpdate::InstallAtOffset(offsets::InGameClassic_UpdateVx);
     SimpleUpdate::InstallAtOffset(offsets::InGameSimple_UpdateVx);
     SongsScreenUpdate::InstallAtOffset(offsets::SongsScreen_UpdateVx);
+    StartSong::InstallAtOffset(offsets::InGameSimple_StartSong);
+    ClassicStartSong::InstallAtOffset(offsets::InGameClassic_StartSong);
+    companion::Install();
+    PlayerSelectionUpdate::InstallAtOffset(offsets::PlayerSelection4P_UpdateVx);
+    StatsCompile::InstallAtOffset(offsets::PlayerStats_CompileData);
+    TeamInit::InstallAtOffset(offsets::TeamStats_TeamInit);
+    TeamCompile::InstallAtOffset(offsets::TeamStats_CompileData);
     InstallMicrophones();
 }
 

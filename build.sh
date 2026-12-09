@@ -27,7 +27,7 @@ fi
 git -C "$BUILD" checkout --quiet --force "$EXLAUNCH_COMMIT"
 git -C "$BUILD" clean --quiet -fdx
 git -C "$BUILD" apply "$ROOT/exlaunch.patch"
-cp "$ROOT/source/main.cpp" "$BUILD/source/program/main.cpp"
+cp "$ROOT/source/"*.cpp "$ROOT/source/"*.hpp "$BUILD/source/program/"
 make -C "$BUILD" -j"$(nproc)"
 
 OUT="$ROOT/dist/atmosphere/contents/$PROGRAM_ID/exefs"

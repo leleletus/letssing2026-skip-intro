@@ -1,7 +1,8 @@
 # Let's Sing 2026: canción aleatoria, saltar el intro y saltar el final
 
-Mod para **Let's Sing 2026** (Nintendo Switch, Atmosphère). Añade tres cosas al juego, todas con **ZL y ZR**, y sube
-el límite de micrófonos USB de 2 a 4:
+Mod para **Let's Sing 2026** (Nintendo Switch, Atmosphère). Añade tres cosas al juego, todas con **ZL y ZR**, sube
+el límite de micrófonos USB de 2 a 4 y, desde la v8, permite usar el **celular como micrófono** con la app CantaMic y
+**cantar a distancia** con amigos, cada uno con su copia del juego:
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -9,6 +10,9 @@ el límite de micrófonos USB de 2 a 4:
 | **Saltar el intro** | Durante el intro de una canción | **Pulsar** ZR o ZL (SL/SR en un Joy-Con suelto) |
 | **Saltar el final** | Cuando ya no quedan notas y el video sigue | **Mantener** ZR o ZL 1,5 segundos |
 | **Hasta 4 micrófonos USB** | Selección de jugadores | Conectarlos (el juego solo admite 2) |
+| **Celular como micrófono** (v8) | Menú principal, arriba a la derecha | El código "Code appli" lo da la consola; CantaMic se conecta sola |
+| **Salas a distancia** (v8) | App CantaMic, pestaña Sala | Crear o unirse con un código; la canción empieza a la vez en todas las casas |
+| **Amigos dentro del juego** (v9) | Selección de jugadores | Tus amigos de la sala entran solos como un jugador más y su puntaje real se ve en vivo y en los resultados |
 
 Funciona en la partida normal (**Classic**) y en **Feat**, con las canciones oficiales, las de los DLC y las añadidas
 con [Let's Sing UltraStar Converter](https://github.com/leleletus/ultrastar2singIt). Nunca en los modos online (Fest)
@@ -114,6 +118,48 @@ Con otra versión, lo más probable es que el juego se cierre al abrirlo o al em
 quita el mod (ver abajo). Mientras no se publique una versión nueva del mod, no actualices el juego si quieres seguir
 usándolo. Cómo adaptarlo a otra versión: [Adaptarlo a otra versión](#adaptarlo-a-otra-versión).
 
+## Celular como micrófono (v8)
+
+El juego ya trae un sistema para usar un celular como micrófono por la red de la casa, pero el código de
+emparejamiento lo pedía a un servidor oficial. Con el mod, **la consola genera el código ella misma** (por ejemplo
+`48-570`, se ve en el menú principal arriba a la derecha) y la petición al servidor oficial no sale de la consola.
+
+Con la app **CantaMic** en un celular de la misma Wi-Fi: pestaña Micrófono, **Cantar**. La app encuentra la consola
+sola; si no, se escribe el código. En la selección de jugadores, un "aaa" largo y el juego asigna el jugador, con su
+color en la app. El juego lo puntúa igual que un micrófono USB. Funciona con la pantalla del celular apagada.
+
+La consola necesita internet aceptado (el mismo requisito que el juego tenía para el código). La app oficial de celular
+ya no puede emparejarse nueva con el mod puesto; los celulares que ya estaban emparejados siguen funcionando.
+
+## Cantar a distancia (v8)
+
+Cada persona en su casa, con su propia copia del juego y el mod, y CantaMic en su celular:
+
+1. Uno crea una sala en CantaMic (pestaña Sala) y comparte el código de 4 letras; los demás se unen con él.
+2. La app le pasa la sala a su consola por la Wi-Fi de la casa: no hay que escribir nada en la consola.
+3. Quien creó la sala abre una canción: es la de la sala. Los demás abren la misma (otra canción = cantar solo).
+4. Cada consola espera en la selección de jugadores; quien creó la sala pulsa **¡Empezar ahora!** en la app (o ZL+ZR en
+   su consola) y, tras una cuenta atrás de 3 segundos, la canción empieza a la vez en todas las casas.
+5. Los puntajes de todos se ven en vivo en la app, y al final el podio.
+
+Un invitado puede pulsar ZL+ZR mientras espera para cantar solo. Sin sala ni app, el mod se comporta como la v6.
+
+### Tus amigos como un jugador más (v9)
+
+Cada amigo de la sala aparece en tu juego como un jugador. El mod conecta, dentro de tu propia consola, un "teléfono
+virtual" por amigo al sistema de micrófonos de celular del juego:
+
+1. En la selección de jugadores, primero cantan los de tu casa (cada uno elige su avatar con A).
+2. A los 5 segundos sin ventanas abiertas, cada amigo canta una nota corta y toma el siguiente jugador (J2, J3...).
+   Para no esperar: **ZL+ZR** en la selección de jugadores o **Sumar amigos al juego** en CantaMic. Acepta su avatar
+   con A.
+3. Durante la canción, su puntaje es el que manda su consola, cada medio segundo: se ve avanzar en la barra de abajo.
+4. En los resultados aparece con su puntaje, su porcentaje y su medalla, como si cantara a tu lado.
+
+Su línea de notas queda vacía (la voz no viaja por internet, solo el puntaje). Si un amigo tiene varios jugadores en su
+casa, se muestra el de mejor puntaje. Solo en Classic: en Feat (equipos de dos) los amigos no entran como jugadores.
+Opcional: una sala fija en `sd:/letssing/duo.ini` (`server=<IP>`, `port=47900`, `name=Ana`, `code=FAMILIA`).
+
 ## Instalar / quitar
 
 1. Descarga `letssing2026_saltar_intro_v6.zip` de [Releases](../../releases).
@@ -206,6 +252,9 @@ Los nombres de las funciones no cambian entre versiones, pero sus direcciones s�
 | v4 (2026-11-15) | Let's Sing 2026 v131072 | La canción al azar sale de la fila actual en Recomendadas, Idioma, Año, Tema y Género, y de toda la lista en Título, Artista y Favoritas. Al repetir con B y ZL+ZR sigue en la misma fila aunque el juego mueva el cursor |
 | v5 (2026-12-01, sin publicar) | Let's Sing 2026 v131072 | Prueba: hasta 4 micrófonos USB y los dos micrófonos de un adaptador SingStar como dos jugadores. La separación no funciona en la consola (mezcla las dos entradas) |
 | v6 (2026-12-01) | Let's Sing 2026 v131072 | Hasta 4 micrófonos USB (el juego solo admitía 2), sin la separación de la v5. Saltar el final: mantener ZL o ZR 1,5 s (antes 3 s), solo después de la última nota. Saltar el intro: permitido si faltan más de 3,5 s para la primera nota (antes 6 s); sigue llevando a 3 s antes de ella |
+| v7 (2026-12-08, sin publicar) | Let's Sing 2026 v131072 | Modo dúo con grupo fijo en `duo.ini` (reemplazado por la v8) |
+| v8 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | El código del celular como micrófono lo genera la consola (sin el servidor oficial) y la app CantaMic es un micrófono real del juego. Salas a distancia con código, salida sincronizada y puntajes en vivo. Probado en emulador; falta en la consola |
+| v9 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | Los amigos de la sala entran como jugadores de tu juego, con su puntaje real en vivo y en los resultados (medalla incluida). Arreglado un bloqueo de los hilos de red (cerrojo con prioridades). Puntajes cada medio segundo. Probado en emulador |
 
 ## Licencia
 
