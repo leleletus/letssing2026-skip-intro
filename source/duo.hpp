@@ -23,4 +23,5 @@ namespace duo {
     void Install();                 // once the game's network is up (never from exl_main)
     bool HoldStart(void *ingame);   // from StartSong: true = do not start yet
     void Frame(void *ingame, StartSongFn start_song, u64 buttons);   // every frame of a song mode
+    bool Held(void *ingame);        // its start is held for the room: the game's own Update must not run
 }

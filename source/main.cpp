@@ -579,6 +579,7 @@ HOOK_DEFINE_TRAMPOLINE(ClassicUpdate) {
         LS_FIRST("ClassicUpdate");
         if (self) {
             duo::Frame(self, &ClassicStartSong::Start, AllButtons());
+            if (duo::Held(self)) return;   // waiting for the room: the scene stays still
         }
         Orig(self, method);
         if (self && IsClassName(self, "InGameClassic")) {  // not its subclasses: Fest (online), Career
@@ -594,6 +595,7 @@ HOOK_DEFINE_TRAMPOLINE(SimpleUpdate) {
         bool feat = self && IsClassName(self, "InGameFeat");  // not Career's Feat and Duel, nor the singing class
         if (feat) {
             duo::Frame(self, &StartSong::Start, AllButtons());
+            if (duo::Held(self)) return;   // waiting for the room: the scene stays still
         }
         Orig(self, method);  // may leave the song (results): the song clock is read after it, as in Classic
         if (feat) {

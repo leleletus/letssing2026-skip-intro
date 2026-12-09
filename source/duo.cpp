@@ -678,6 +678,12 @@ bool HoldStart(void *ingame) {
     return true;
 }
 
+bool Held(void *ingame) {
+    // "Repeat" restarts the song in the same scene: its clock still says the end of the last run until StartSong.
+    // Updating that scene while held fires the old position's events (a rap part) on objects not set up yet: crash.
+    return ingame && s_held == ingame;
+}
+
 void Frame(void *ingame, StartSongFn start_song, u64 buttons) {
     if (!s_enabled || !ingame) {
         return;
