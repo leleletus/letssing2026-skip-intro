@@ -522,7 +522,8 @@ void RequestJoin() {
 void PlayerSelectionFrame(u64 buttons, bool classic) {
     constexpr u64 ZL = 1ull << 8, ZR = 1ull << 9;
     constexpr long long AUTO_JOIN_MS = 4000;   // the people at home sing first (4 s without a popup); then the friends join by themselves
-    constexpr long long FIRST_JOIN_MS = 1000;  // Feat: the friends before this console in the room join first
+    constexpr long long FIRST_JOIN_MS = 200;   // Feat: the friends before this console in the room join first (at once: before
+                                               // anyone at home holds a note long enough to take player 1)
     static long long steady_since = 0;          // the selection running without a popup (its UpdateVx every frame)
     static bool auto_done = false, first_done = false;
     static long long last_late = 0;
