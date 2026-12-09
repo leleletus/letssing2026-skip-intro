@@ -72,6 +72,7 @@ namespace {
         std::atomic<int> pct10{0};        // friend's score, tenths of a percent
         std::atomic<long long> sing_until{0};
         std::atomic<bool> before{false};  // in the room's order before this console (the host first)
+        std::atomic<bool> confirm{false}; // had a player in the last song: a new player selection wants it to sing again
         // the friend's voice: the room thread writes, the main thread reads (one writer, one reader)
         struct Tone { int t, hz10, e, q; };
         static constexpr unsigned TONES = 1024;   // about 17 s at 60 samples a second
@@ -210,6 +211,7 @@ namespace {
             if (n > 0 && n <= len - 5) {
                 m.player = Digit(d + 5, n);
                 m.sing_until = 0;
+                m.confirm = false;
                 char label[24];
                 int k = n < (int)sizeof label - 1 ? n : (int)sizeof label - 1;
                 for (int i = 0; i < k; i++) label[i] = d[5 + i] >= 32 && d[5 + i] < 127 ? (char)d[5 + i] : '?';
@@ -317,7 +319,8 @@ namespace {
                 long long start = now;
                 for (int k = 0; k < MAX; k++) {
                     Mic &m = s_mics[k];
-                    if ((join >> k & 1) && m.state == 2 && m.player < 0) {
+                    if ((join >> k & 1) && m.state == 2 && (m.player < 0 || m.confirm)) {
+                        m.confirm = false;   // one try: if the game kept its player, singing changes nothing
                         if (!m.mic_on) {
                             // the game does not listen to this phone (it connected in another screen and got no MIC_ON:
                             // Android, 2026-12-09): connect it again, as a phone that arrives now, and sing once it listens
@@ -486,9 +489,11 @@ namespace {
         Lock();
         for (int k = 0; k < MAX; k++) {
             const Mic &m = s_mics[k];
-            if (!m.wanted || m.player >= 0) continue;
-            if (group == 1 && !m.before) continue;
-            if (group == 2 && m.before) continue;
+            if (!m.wanted || (m.player >= 0 && !m.confirm)) continue;
+            if (group >= 10 && m.state != 2) continue;   // 10/11/12: the same groups, only phones already connected
+            int g = group % 10;
+            if (g == 1 && !m.before) continue;
+            if (g == 2 && m.before) continue;
             bits |= 1u << k;
         }
         Unlock();
@@ -512,10 +517,18 @@ void PlayerSelectionFrame(u64 buttons, bool classic) {
     constexpr long long FIRST_JOIN_MS = 1000;  // Feat: the friends before this console in the room join first
     static long long steady_since = 0;          // the selection running without a popup (its UpdateVx every frame)
     static bool auto_done = false, first_done = false;
+    static unsigned offered = 0;                // friends already asked to join in this visit
+    static long long last_late = 0;
     long long now = net::NowMs();
     if (now - s_last_select > 3000) {           // a new visit to the player selection
         auto_done = first_done = false;
+        offered = 0;
         steady_since = now;
+        // the game keeps the phones of the last song in order but each one sings again to keep its player (J2 shows
+        // "waiting for player 1"): friends who had one join again like the others (Switch, 2026-12-09)
+        for (auto &m : s_mics) {
+            if (m.wanted && m.player >= 0) m.confirm = true;
+        }
         Log("[remoto] selección de jugadores, %s (%d amigo(s) en la sala)", classic ? "Classic" : "Feat", (int)s_count);
     } else if (now - s_last_select > 300) {     // an avatar popup or calibration stopped the screen for a moment
         steady_since = now;
@@ -533,7 +546,15 @@ void PlayerSelectionFrame(u64 buttons, bool classic) {
         Join(Unassigned(1), "Feat: primero los amigos que van antes en la sala");
     } else if (!auto_done && (classic || first_done) && now - steady_since >= AUTO_JOIN_MS) {
         auto_done = true;
-        Join(Unassigned(classic ? 0 : 2), "los amigos de la sala toman los siguientes jugadores");
+        unsigned bits = Unassigned(classic ? 10 : 12);
+        offered |= bits;
+        Join(bits, "los amigos de la sala toman los siguientes jugadores");
+    } else if (auto_done && now - last_late >= 1000 && now - steady_since >= 1500) {
+        // a friend whose phone connected after that (their game joined the room late): it joins the same way
+        last_late = now;
+        unsigned bits = Unassigned(classic ? 10 : 12) & ~offered;
+        offered |= bits;
+        Join(bits, "un amigo que llegó tarde toma el siguiente jugador");
     }
     s_combo_was = combo;
 }
