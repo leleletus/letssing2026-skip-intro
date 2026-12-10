@@ -210,6 +210,15 @@ El script descarga [exlaunch](https://github.com/shadowninja108/exlaunch) en `bu
 |---|---|---|
 | `DEVKITPRO` | `/opt/devkitpro` | dónde está devkitPro |
 | `EXLAUNCH_URL` | el repositorio de exlaunch | usar un clon local de exlaunch, sin descargarlo |
+| `GAME_EXEFS` | (obligatoria con `--static`) | carpeta con el exefs de la actualización v131072 de tu volcado (`main`, `main.npdm`, `rtld`, `sdk`, `subsdk0`) |
+
+`./build.sh --static` genera la variante de ganchos fijos (`dist-static/`: `subsdk9` y el parche `exefs_patches`), la
+que usan Android (peanuts-native), la Switch 2 con kaiHEN y Atmosphère sin `main.npdm`. Necesita `GAME_EXEFS`: el
+constructor de [letssing-port](https://github.com/leleletus/letssing-port) lo saca solo de tu volcado.
+
+La compilación es **reproducible**: las rutas de compilación no quedan dentro del binario
+(`-ffile-prefix-map`) y las carpetas de exlaunch se enlazan siempre en el mismo orden, así que el mismo commit da el
+mismo `subsdk9` byte a byte en cualquier equipo.
 
 La ruta de la carpeta no puede tener apóstrofes: el Makefile de exlaunch falla con ellos.
 

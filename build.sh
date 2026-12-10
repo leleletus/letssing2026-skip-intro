@@ -50,10 +50,22 @@ fi
 git -C "$BUILD" checkout --quiet --force "$EXLAUNCH_COMMIT"
 git -C "$BUILD" clean --quiet -fdx
 git -C "$BUILD" apply "$ROOT/exlaunch.patch"
+# exlaunch lists its source folders with find, whose order depends on the filesystem: sorted, the link order (and the
+# binary) is the same on every machine
+sed -i -e 's|^MODULES\t\t:=\t$(shell find $(ROOT_SOURCE) -mindepth 1 -maxdepth 1 -type d)$|MODULES\t\t:=\t$(sort $(shell find $(ROOT_SOURCE) -mindepth 1 -maxdepth 1 -type d))|' \
+       -e 's|^SOURCES\t\t:=\t$(foreach module,$(MODULES),$(shell find $(module) -type d))$|SOURCES\t\t:=\t$(foreach module,$(MODULES),$(sort $(shell find $(module) -type d)))|' \
+       "$BUILD/misc/mk/common.mk"
+# the assembler gets the same path map (its debug info goes into the build id)
+sed -i 's|^ASFLAGS\t:=\t-g $(ARCH)$|ASFLAGS\t:=\t-g $(ARCH) $(EXL_ASFLAGS)|' "$BUILD/misc/mk/common.mk"
+grep -q 'EXL_ASFLAGS' "$BUILD/misc/mk/common.mk" || { echo "exlaunch's common.mk changed: cannot map ASFLAGS" >&2; exit 1; }
+grep -q 'MODULES.*$(sort' "$BUILD/misc/mk/common.mk" && grep -q 'SOURCES.*$(sort $(shell' "$BUILD/misc/mk/common.mk" \
+    || { echo "exlaunch's common.mk changed: cannot sort its source folders" >&2; exit 1; }
 cp "$ROOT/source/"*.cpp "$ROOT/source/"*.hpp "$BUILD/source/program/"
+# no build paths inside the binary: the same mod byte for byte on any machine, and no user folder names in it
+PATH_MAP="-ffile-prefix-map=$ROOT=."
 if [ "$STATIC" = 1 ]; then
     python3 "$ROOT/tools/static_hooks.py" gen "$ROOT/source" "$GAME_EXEFS" "$BUILD/source/program/exl_static.s"
-    make -C "$BUILD" -j"$(nproc)" C_FLAGS=-DEXL_STATIC_HOOKS
+    make -C "$BUILD" -j"$(nproc)" C_FLAGS="-DEXL_STATIC_HOOKS $PATH_MAP" EXL_ASFLAGS="$PATH_MAP"
     check_imports
     OUT="$ROOT/dist-static/atmosphere/contents/$PROGRAM_ID/exefs"
     rm -rf "$ROOT/dist-static"
@@ -65,7 +77,7 @@ if [ "$STATIC" = 1 ]; then
     echo "Done: $ROOT/dist-static"
     exit 0
 fi
-make -C "$BUILD" -j"$(nproc)"
+make -C "$BUILD" -j"$(nproc)" C_FLAGS="$PATH_MAP" EXL_ASFLAGS="$PATH_MAP"
 check_imports
 
 OUT="$ROOT/dist/atmosphere/contents/$PROGRAM_ID/exefs"
