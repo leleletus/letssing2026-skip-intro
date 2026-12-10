@@ -268,6 +268,9 @@ Los nombres de las funciones no cambian entre versiones, pero sus direcciones s�
 
 - Que el video salte directo: ahora, tras el salto, se pone al día en un momento (se ve avanzar rápido) y luego sigue
   sincronizado.
+- HOME en la Switch congela el juego al instante: la pausa común de la sala no siempre llega a los demás.
+- Un amigo de la sala que no entró a la canción ocupa un puesto con 0 % en las otras consolas (solo visual).
+- Pruebas en equipos reales y fallos corregidos: repositorio `letssing-port`, `docs/09_SALAS_PRUEBAS.md`.
 
 ## Versiones del mod
 
@@ -282,7 +285,7 @@ Los nombres de las funciones no cambian entre versiones, pero sus direcciones s�
 | v7 (2026-12-08, sin publicar) | Let's Sing 2026 v131072 | Modo dúo con grupo fijo en `duo.ini` (reemplazado por la v8) |
 | v8 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | El código del celular como micrófono lo genera la consola (sin el servidor oficial) y la app CantaMic es un micrófono real del juego. Salas a distancia con código, salida sincronizada y puntajes en vivo. Probado en emulador; falta en la consola |
 | v9 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | Los amigos de la sala entran como jugadores de tu juego, con su puntaje real en vivo y en los resultados (medalla incluida). Arreglado un bloqueo de los hilos de red (cerrojo con prioridades). Puntajes cada medio segundo. Probado en emulador |
-| v10 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | La voz de cada amigo se ve en su pentagrama (tono inyectado en el análisis del juego, medio segundo de retraso compensado). Amigos también en Feat, en el mismo orden en todas las casas. Idioma: es-419/fr-CA reconocidos y el selector de la primera partida empieza en el idioma de la consola. Variante de ganchos fijos para Android (`--static`). Probado en emulador |
+| v10 (2026-12-09) | Let's Sing 2026 v131072 | La voz de cada amigo se ve en su pentagrama (tono inyectado en el análisis del juego, medio segundo de retraso compensado). Amigos también en Feat, en el mismo orden en todas las casas. Idioma: es-419/fr-CA reconocidos y el selector de la primera partida empieza en el idioma de la consola. Variante de ganchos fijos para Android (`--static`). **Probado en la Switch, Android (peanuts), PC Linux y Windows (Wine)**, salas por internet entre plataformas. Salas: pausa común (cualquiera pausa o reanuda y todas las casas siguen a la vez), canción al azar abre la de la sala, la consola atrasada alcanza a la sala en la intro, el invitado que llega antes espera, amigos que llegan tarde entran solos y los de la canción anterior recuperan su puesto, conexión con tiempo límite y vigilante de 15 s (vuelve sola a la sala), el código del celular caducado se regenera solo. Arreglados cierres: Repetir con la canción retenida, salto a mitad de canción, amigo asignado mientras se construye la escena, celular que se va sin micrófono, hilo del enlace colgado (static local), importación inexistente (build.sh ahora lo detecta) |
 
 ## Licencia
 
