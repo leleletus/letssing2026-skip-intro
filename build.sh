@@ -14,7 +14,11 @@ PROGRAM_ID="0100EE4020D18000"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 STATIC=0
 [ "${1:-}" = "--static" ] && STATIC=1
-[ -n "${GAME_EXEFS:-}" ] || GAME_EXEFS="$HOME/LetsSing/juegos/Let's Sing 2026/extraido/exefs"
+# --static needs the exefs of update v131072 (main, main.npdm, rtld, sdk, subsdk0) from your own dump, e.g. extracted
+# with hactool, or with letssing-port's builder (it takes them from the imported .nup: nximport_cli cat).
+if [ "$STATIC" = 1 ] && [ ! -f "${GAME_EXEFS:-}/main" ]; then
+  echo "--static needs GAME_EXEFS=<folder with the game's exefs: main, subsdk0, sdk ...> (update v131072)" >&2; exit 1
+fi
 export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
 NPDMTOOL="$(command -v npdmtool || echo "$DEVKITPRO/tools/bin/npdmtool")"
 
