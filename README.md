@@ -269,14 +269,14 @@ Para jugar sin internet o en una red local (LAN) sin salida a internet, por ejem
 
 | Aviso del juego | Con el mod |
 |---|---|
-| «Please link your Nintendo Account» o un error de conexión al arrancar | Sin red, o con una cuenta sin vincular a una cuenta Nintendo, se responde como si se pulsara **Cancelar**: el juego sigue sin sus partes online. Con red y la cuenta vinculada, el juego inicia sesión como siempre |
+| «Please link your Nintendo Account» (cuenta sin vincular) o el error **2123-0011** (cuenta vinculada sin llegar a los servidores de Nintendo) al arrancar | Se responde como si se pulsara **Cancelar**: el juego sigue sin iniciar sesión en la cuenta Nintendo. El código del celular y las salas son del mod y no la necesitan |
 | «Comprueba tu conexión a internet» al entrar en la zona karaoke u otras pantallas | No sale; las partes online lo dicen solas si se usan |
 | «Imposible acceder a los datos en línea de la canción» en la tarjeta Karaoke | Pasa directo a Classic/Feat, como cuando la conexión va bien |
 
 Siguen saliendo, a propósito: «hay una actualización obligatoria» y «cuenta restringida». Fest y Carrera online
 necesitan internet. Ganchos: `NetworkServiceAccount.EnsureAvailable`, `GameScreen.CheckInternet` y
 `KaraokeHubLoading.DisplayError`. Probado en la Switch 2 (nx2-flow) con el wifi sin conexión y en una LAN sin
-internet.
+internet, y en la Switch 1 (Atmosphère) con la cuenta vinculada y Nintendo bloqueado.
 
 ## Switch 2 (nx2-flow)
 
@@ -330,7 +330,7 @@ Minecraft).
 | v8 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | El código del celular como micrófono lo genera la consola (sin el servidor oficial) y la app CantaMic es un micrófono real del juego. Salas a distancia con código, salida sincronizada y puntajes en vivo. Probado en emulador; falta en la consola |
 | v9 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | Los amigos de la sala entran como jugadores de tu juego, con su puntaje real en vivo y en los resultados (medalla incluida). Arreglado un bloqueo de los hilos de red (cerrojo con prioridades). Puntajes cada medio segundo. Probado en emulador |
 | v10 (2026-12-09) | Let's Sing 2026 v131072 | La voz de cada amigo se ve en su pentagrama (tono inyectado en el análisis del juego, medio segundo de retraso compensado). Amigos también en Feat, en el mismo orden en todas las casas. Idioma: es-419/fr-CA reconocidos y el selector de la primera partida empieza en el idioma de la consola. Variante de ganchos fijos para Android (`--static`). **Probado en la Switch, Android (peanuts), PC Linux y Windows (Wine)**, salas por internet entre plataformas. Salas: pausa común (cualquiera pausa o reanuda y todas las casas siguen a la vez), canción al azar abre la de la sala, la consola atrasada alcanza a la sala en la intro, el invitado que llega antes espera, amigos que llegan tarde entran solos y los de la canción anterior recuperan su puesto, conexión con tiempo límite y vigilante de 15 s (vuelve sola a la sala), el código del celular caducado se regenera solo. Arreglados cierres: Repetir con la canción retenida, salto a mitad de canción, amigo asignado mientras se construye la escena, celular que se va sin micrófono, hilo del enlace colgado (static local), importación inexistente (build.sh ahora lo detecta) |
-| v11 (2026-12-22) | Let's Sing 2026 v131072 | Canción aleatoria en modo barajar: no repite hasta que salen todas y se reinicia al empezar a cantar. Sin conexión: sin el diálogo de la cuenta Nintendo (sin red o sin cuenta vinculada), sin «comprueba tu conexión» y sin «imposible acceder a los datos en línea». Instalación en la Switch 2 con nx2-flow. **Probado en la Switch 2** |
+| v11 (2026-12-22) | Let's Sing 2026 v131072 | Canción aleatoria en modo barajar: no repite hasta que salen todas y se reinicia al empezar a cantar. Sin conexión: sin el diálogo de la cuenta Nintendo ni el error 2123-0011, sin «comprueba tu conexión» y sin «imposible acceder a los datos en línea». Instalación en la Switch 2 con nx2-flow. **Probado en la Switch 2 y en la Switch 1** |
 
 ## Licencia
 

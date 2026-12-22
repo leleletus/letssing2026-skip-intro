@@ -49,7 +49,6 @@ namespace offsets {
     constexpr uintptr_t KaraokeHubLoading_DisplayError = 0x4800E90;    // public void DisplayError(ServicesManager.ServicesErrors)
     constexpr uintptr_t KaraokeHubLoading_GoToKaraokehub = 0x4800FB0;  // public void GoToKaraokehub()
     constexpr uintptr_t NetworkServiceAccount_EnsureAvailable = 0x4505300;  // static Result EnsureAvailable(UserHandle): "link your Nintendo Account"
-    constexpr uintptr_t NetworkServiceAccount_IsAvailable = 0x4505330;  // static Result IsAvailable(ref bool, UserHandle)
     constexpr uintptr_t GameScreen_CheckInternet = 0x476F330;  // private void CheckInternet(): "check your internet connection"
     constexpr uintptr_t KaraokeManager_get_Instance = 0x45908B0;
     constexpr uintptr_t KaraokeManager_get_KTime = 0x4590970;  // song clock in seconds, follows the audio
@@ -113,10 +112,6 @@ constexpr float END_HOLD = 1.5f;   // seconds the button must stay held after th
 constexpr float END_AFTER = 0.5f;  // the hold only counts this long after the last note ended
 constexpr float END_LEAD = 1.0f;   // land this many seconds before the end of the song
 constexpr float END_MIN = 2.0f;    // with less than this left the song is ending anyway
-
-namespace nn::nifm {
-    bool IsNetworkAvailable();
-}
 
 namespace nn::hid {
     struct NpadBaseState {
@@ -599,15 +594,12 @@ HOOK_DEFINE_TRAMPOLINE(SongsScreenUpdate) {
 HOOK_DEFINE_TRAMPOLINE(EnsureNsa) {   // NetworkServiceAccount.EnsureAvailable: no "Please link your Nintendo Account" at the start
     static u32 Callback(const void *handle, void *method) {  // (the handle, 24 bytes, is passed by its address)
         LS_FIRST("EnsureNsa");
-        // (offline, 2026-12-22: with no network, or a user with no Nintendo Account linked, the system's dialog came at every start,
-        // "link your Nintendo Account" or a connection error; answered as when Cancel is pressed there, the game goes on without its
-        // online parts. A linked account with a network signs in as before)
-        bool linked = false;
-        if (nn::nifm::IsNetworkAvailable() &&
-            Game<u32 (*)(bool *, const void *)>(offsets::NetworkServiceAccount_IsAvailable)(&linked, handle) == 0 && linked) {
-            return Orig(handle, method);
-        }
-        static const char line[] = "[offline] sin red o sin cuenta vinculada: sin el dialogo de la cuenta Nintendo";
+        // (offline, 2026-12-22: the system's dialog came at every start, "link your Nintendo Account" with no account linked, or
+        // error 2123-0011 with one linked and Nintendo's servers out of reach (a LAN with no internet, a console that never goes
+        // online); answered as when Cancel is pressed there, the game goes on without its online parts. Never signed in: the
+        // phone's code and the rooms are the mod's own, and need no Nintendo Account)
+        (void)handle, (void)method;
+        static const char line[] = "[offline] sin el inicio de sesion de la cuenta Nintendo";
         modlog::Add(line, sizeof line - 1);
         return 0x7C | (0x8A << 9);  // a failed Result of nn::account (module 124): not available
     }
