@@ -46,6 +46,11 @@ namespace offsets {
     constexpr ptrdiff_t GameSong_Id = 0x10;                   // string (Singable.Id)
     constexpr uintptr_t InGameSimple_StartSong = 0x47A3590;   // public override void StartSong() (Feat): duo mode holds it
     constexpr uintptr_t InGameClassic_StartSong = 0x47A3C90;  // public override void StartSong() (Classic)
+    constexpr uintptr_t KaraokeHubLoading_DisplayError = 0x4800E90;    // public void DisplayError(ServicesManager.ServicesErrors)
+    constexpr uintptr_t KaraokeHubLoading_GoToKaraokehub = 0x4800FB0;  // public void GoToKaraokehub()
+    constexpr uintptr_t NetworkServiceAccount_EnsureAvailable = 0x4505300;  // static Result EnsureAvailable(UserHandle): "link your Nintendo Account"
+    constexpr uintptr_t NetworkServiceAccount_IsAvailable = 0x4505330;  // static Result IsAvailable(ref bool, UserHandle)
+    constexpr uintptr_t GameScreen_CheckInternet = 0x476F330;  // private void CheckInternet(): "check your internet connection"
     constexpr uintptr_t KaraokeManager_get_Instance = 0x45908B0;
     constexpr uintptr_t KaraokeManager_get_KTime = 0x4590970;  // song clock in seconds, follows the audio
 
@@ -108,6 +113,10 @@ constexpr float END_HOLD = 1.5f;   // seconds the button must stay held after th
 constexpr float END_AFTER = 0.5f;  // the hold only counts this long after the last note ended
 constexpr float END_LEAD = 1.0f;   // land this many seconds before the end of the song
 constexpr float END_MIN = 2.0f;    // with less than this left the song is ending anyway
+
+namespace nn::nifm {
+    bool IsNetworkAvailable();
+}
 
 namespace nn::hid {
     struct NpadBaseState {
@@ -484,6 +493,14 @@ namespace {
         return nullptr;
     }
 
+    /* The songs that came already in this round of the shuffle (a round: every song of the list once). */
+    void *s_Played[MAX_SONGS];
+    int s_PlayedCount = 0;
+    bool Played(void *song) {
+        for (int i = 0; i < s_PlayedCount; i++)
+            if (s_Played[i] == song) return true;
+        return false;
+    }
     /* What the game does when a cover is validated, with a random song of the snapshot. False if it could not. */
     bool Launch(void *screen) {
         void *room_song = RoomSongInList(screen);
@@ -501,11 +518,26 @@ namespace {
         s_Random ^= s_Random << 17;
         void *song = room_song;
         if (!song) {
-            int pick = static_cast<int>(s_Random % static_cast<u64>(s_SongCount));
-            if (s_SongCount > 1 && s_Songs[pick] == s_LastSong) {  // not the same one twice in a row
-                pick = (pick + 1) % s_SongCount;
+            // (shuffled while one is looked for: none comes again before every song of the list has come once, and the round starts
+            // over once a song is sung (StartSong); a plain draw of 10
+            // songs gave some three or four times in 15 tries and others never, and "not the last one" gave the next one twice
+            // the chances; 2026-12-22)
+            int left = 0;
+            for (int i = 0; i < s_SongCount; i++) left += !Played(s_Songs[i]);
+            if (left == 0) {
+                s_PlayedCount = 0;  // every one has come: a new round
+                left = s_SongCount;
             }
-            song = s_Songs[pick];
+            int pick = static_cast<int>(s_Random % static_cast<u64>(left));
+            for (int i = 0; i < s_SongCount; i++) {
+                if (Played(s_Songs[i])) continue;
+                if (pick-- == 0) { song = s_Songs[i]; break; }
+            }
+            if (song == s_LastSong && left > 1) {  // (a new round's first one isn't the last one of the round before)
+                for (int i = 0; i < s_SongCount; i++)
+                    if (!Played(s_Songs[i]) && s_Songs[i] != s_LastSong) { song = s_Songs[i]; break; }
+            }
+            if (s_PlayedCount < MAX_SONGS) s_Played[s_PlayedCount++] = song;
         }
         s_LastSong = song;
         s_RowOrder = s_SnapshotOrder;
@@ -564,9 +596,50 @@ HOOK_DEFINE_TRAMPOLINE(SongsScreenUpdate) {
     }
 };
 
+HOOK_DEFINE_TRAMPOLINE(EnsureNsa) {   // NetworkServiceAccount.EnsureAvailable: no "Please link your Nintendo Account" at the start
+    static u32 Callback(const void *handle, void *method) {  // (the handle, 24 bytes, is passed by its address)
+        LS_FIRST("EnsureNsa");
+        // (offline, 2026-12-22: with no network, or a user with no Nintendo Account linked, the system's dialog came at every start,
+        // "link your Nintendo Account" or a connection error; answered as when Cancel is pressed there, the game goes on without its
+        // online parts. A linked account with a network signs in as before)
+        bool linked = false;
+        if (nn::nifm::IsNetworkAvailable() &&
+            Game<u32 (*)(bool *, const void *)>(offsets::NetworkServiceAccount_IsAvailable)(&linked, handle) == 0 && linked) {
+            return Orig(handle, method);
+        }
+        static const char line[] = "[offline] sin red o sin cuenta vinculada: sin el dialogo de la cuenta Nintendo";
+        modlog::Add(line, sizeof line - 1);
+        return 0x7C | (0x8A << 9);  // a failed Result of nn::account (module 124): not available
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(CheckInternetPopup) {   // GameScreen.CheckInternet: no "check your internet connection" on entering a screen
+    static void Callback(void *self, void *method) {
+        LS_FIRST("CheckInternetPopup");
+        (void)self, (void)method;  // (offline: the screens' online parts say so themselves when used)
+    }
+};
+
+HOOK_DEFINE_TRAMPOLINE(HubLoadingError) {   // KaraokeHubLoading.DisplayError: no "check your internet connection" with no connection
+    static void Callback(void *self, int error, void *method) {
+        LS_FIRST("HubLoadingError");
+        // (offline, 2026-12-22: a console on a LAN with no internet, or none at all, goes on to the karaoke hub as it does once
+        // the checks pass, "online data of the song unreachable" left out; the online things in it say so themselves when used.
+        // An update that must be installed (4) and a restricted account (3) are still shown)
+        if (error != 3 && error != 4) {  // (all but UserRestricted 3 and GameUpdateExists 4)
+            static const char line[] = "[offline] sin conexion: a la zona karaoke sin el aviso";
+            modlog::Add(line, sizeof line - 1);
+            Game<void (*)(void *, void *)>(offsets::KaraokeHubLoading_GoToKaraokehub)(self, nullptr);
+            return;
+        }
+        Orig(self, error, method);
+    }
+};
+
 HOOK_DEFINE_TRAMPOLINE(StartSong) {           // InGameSimple's (Feat), also reached from Classic's through base.StartSong()
     static void Callback(void *self, void *method) {
         LS_FIRST("StartSong");
+        s_PlayedCount = 0;  // (a song is sung: the next random one is of the whole list again, the shuffle starts over)
         if (duo::HoldStart(self)) {  // duo mode (v7): the room gives the start, see duo.hpp
             return;
         }
@@ -578,6 +651,7 @@ HOOK_DEFINE_TRAMPOLINE(StartSong) {           // InGameSimple's (Feat), also rea
 HOOK_DEFINE_TRAMPOLINE(ClassicStartSong) {
     static void Callback(void *self, void *method) {
         LS_FIRST("ClassicStartSong");
+        s_PlayedCount = 0;  // (a song is sung: the next random one is of the whole list again, the shuffle starts over)
         if (duo::HoldStart(self)) {
             return;
         }
@@ -1025,6 +1099,9 @@ extern "C" void exl_main(void *x0, void *x1) {
     SongsScreenUpdate::InstallAtOffset(offsets::SongsScreen_UpdateVx);
     StartSong::InstallAtOffset(offsets::InGameSimple_StartSong);
     ClassicStartSong::InstallAtOffset(offsets::InGameClassic_StartSong);
+    HubLoadingError::InstallAtOffset(offsets::KaraokeHubLoading_DisplayError);
+    EnsureNsa::InstallAtOffset(offsets::NetworkServiceAccount_EnsureAvailable);
+    CheckInternetPopup::InstallAtOffset(offsets::GameScreen_CheckInternet);
     companion::Install();
     PlayerSelectionUpdate::InstallAtOffset(offsets::PlayerSelection4P_UpdateVx);
     StatsCompile::InstallAtOffset(offsets::PlayerStats_CompileData);

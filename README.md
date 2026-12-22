@@ -13,6 +13,7 @@ el límite de micrófonos USB de 2 a 4 y, desde la v8, permite usar el **celular
 | **Celular como micrófono** (v8) | Menú principal, arriba a la derecha | El código "Code appli" lo da la consola; CantaMic se conecta sola |
 | **Salas a distancia** (v8) | App CantaMic, pestaña Sala | Crear o unirse con un código; la canción empieza a la vez en todas las casas |
 | **Amigos dentro del juego** (v9) | Selección de jugadores | Tus amigos de la sala entran solos como un jugador más y su puntaje real se ve en vivo y en los resultados |
+| **Sin conexión** (v11) | Al arrancar y en la zona karaoke | Sin internet, o en una red local sin salida a internet, el juego no pide vincular la cuenta Nintendo ni avisa de la conexión |
 
 Funciona en la partida normal (**Classic**) y en **Feat**, con las canciones oficiales, las de los DLC y las añadidas
 con [Let's Sing UltraStar Converter](https://github.com/leleletus/ultrastar2singIt). Nunca en los modos online (Fest)
@@ -23,6 +24,11 @@ ni en Carrera. No cambia canciones, puntuaciones ni partidas guardadas.
 En la lista de canciones, **ZL y ZR a la vez** empiezan una canción al azar, igual que si se hubiera elegido con A:
 el juego pasa a la selección de jugadores con esa canción. Si no es la que apetece, **B** vuelve a la lista y ZL+ZR
 saca otra.
+
+**Modo barajar (v11).** Mientras buscas canción, ZL+ZR no repite ninguna hasta que hayan salido todas las de la
+fila (o de toda la lista); en cuanto **empiezas a cantar** una, la cuenta vuelve a cero y el siguiente ZL+ZR es otra
+vez entre todas. Así, con 10 favoritas, en 10 intentos salen las 10 (antes, al ser un sorteo puro, unas salían varias
+veces y otras casi nunca).
 
 De dónde sale la canción depende de cómo esté ordenada la lista:
 
@@ -38,7 +44,7 @@ De dónde sale la canción depende de cómo esté ordenada la lista:
   pongas.
 - No hace falta pulsar los dos botones exactamente a la vez: la fila se lee cuando baja el primero, antes de que el
   juego reaccione a ese botón.
-- Nunca elige una canción bloqueada ni una cuyos datos no estén en la consola, y no repite la anterior.
+- Nunca elige una canción bloqueada ni una cuyos datos no estén en la consola.
 - También funciona con el detalle de una canción abierto. Mientras se edita una lista de reproducción no hace nada.
 - Las filas de Recomendadas («Para ti», los tops) las rehace el juego según se juega: la canción sale de lo que haya
   en la fila en ese momento.
@@ -257,6 +263,35 @@ Los nombres de las funciones no cambian entre versiones, pero sus direcciones s�
    (`mics::MaxMicrophonesInst`); el mod solo la cambia si encuentra la original, así que en otra versión no toca nada.
 3. Rehaz `main.npdm` con el de la versión nueva (ver arriba). Actualiza el build ID y la versión en este README.
 
+## Sin conexión (v11)
+
+Para jugar sin internet o en una red local (LAN) sin salida a internet, por ejemplo con CantaMic y las salas en casa:
+
+| Aviso del juego | Con el mod |
+|---|---|
+| «Please link your Nintendo Account» o un error de conexión al arrancar | Sin red, o con una cuenta sin vincular a una cuenta Nintendo, se responde como si se pulsara **Cancelar**: el juego sigue sin sus partes online. Con red y la cuenta vinculada, el juego inicia sesión como siempre |
+| «Comprueba tu conexión a internet» al entrar en la zona karaoke u otras pantallas | No sale; las partes online lo dicen solas si se usan |
+| «Imposible acceder a los datos en línea de la canción» en la tarjeta Karaoke | Pasa directo a Classic/Feat, como cuando la conexión va bien |
+
+Siguen saliendo, a propósito: «hay una actualización obligatoria» y «cuenta restringida». Fest y Carrera online
+necesitan internet. Ganchos: `NetworkServiceAccount.EnsureAvailable`, `GameScreen.CheckInternet` y
+`KaraokeHubLoading.DisplayError`. Probado en la Switch 2 (nx2-flow) con el wifi sin conexión y en una LAN sin
+internet.
+
+## Switch 2 (nx2-flow)
+
+Con [nx2-flow](https://github.com/Olmectron/nx2-flow) (game loader) se usa la variante de ganchos fijos (`./build.sh
+--static`), siempre los dos archivos **de la misma compilación**:
+
+```text
+/nx2-flow/0100ee4020d18000/modsets/letssing_mod/exefs/subsdk9
+/nx2-flow/0100ee4020d18000/exefs_patches/letssing_mod/1C344DD17322D4FA3E8F50063340C7D0.ips
+```
+
+y el mod marcado en las opciones del juego (Mods). El `.ips` cambia cuando cambia el código del mod: no se mezclan
+archivos de versiones distintas. Los micrófonos USB necesitan un título donante de Switch 1 con `audin` (por ejemplo
+Minecraft).
+
 ## Idioma (v10)
 
 - El juego solo reconocía los códigos exactos "es", "fr", "de"...: una consola en **Español (Latinoamérica)**
@@ -295,8 +330,11 @@ Los nombres de las funciones no cambian entre versiones, pero sus direcciones s�
 | v8 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | El código del celular como micrófono lo genera la consola (sin el servidor oficial) y la app CantaMic es un micrófono real del juego. Salas a distancia con código, salida sincronizada y puntajes en vivo. Probado en emulador; falta en la consola |
 | v9 (2026-12-08, en pruebas) | Let's Sing 2026 v131072 | Los amigos de la sala entran como jugadores de tu juego, con su puntaje real en vivo y en los resultados (medalla incluida). Arreglado un bloqueo de los hilos de red (cerrojo con prioridades). Puntajes cada medio segundo. Probado en emulador |
 | v10 (2026-12-09) | Let's Sing 2026 v131072 | La voz de cada amigo se ve en su pentagrama (tono inyectado en el análisis del juego, medio segundo de retraso compensado). Amigos también en Feat, en el mismo orden en todas las casas. Idioma: es-419/fr-CA reconocidos y el selector de la primera partida empieza en el idioma de la consola. Variante de ganchos fijos para Android (`--static`). **Probado en la Switch, Android (peanuts), PC Linux y Windows (Wine)**, salas por internet entre plataformas. Salas: pausa común (cualquiera pausa o reanuda y todas las casas siguen a la vez), canción al azar abre la de la sala, la consola atrasada alcanza a la sala en la intro, el invitado que llega antes espera, amigos que llegan tarde entran solos y los de la canción anterior recuperan su puesto, conexión con tiempo límite y vigilante de 15 s (vuelve sola a la sala), el código del celular caducado se regenera solo. Arreglados cierres: Repetir con la canción retenida, salto a mitad de canción, amigo asignado mientras se construye la escena, celular que se va sin micrófono, hilo del enlace colgado (static local), importación inexistente (build.sh ahora lo detecta) |
+| v11 (2026-12-22) | Let's Sing 2026 v131072 | Canción aleatoria en modo barajar: no repite hasta que salen todas y se reinicia al empezar a cantar. Sin conexión: sin el diálogo de la cuenta Nintendo (sin red o sin cuenta vinculada), sin «comprueba tu conexión» y sin «imposible acceder a los datos en línea». Instalación en la Switch 2 con nx2-flow. **Probado en la Switch 2** |
 
 ## Licencia
+
+
 
 GPL-2.0, igual que exlaunch, en el que se basa (ver `LICENSE`).
 
