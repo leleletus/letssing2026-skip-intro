@@ -25,6 +25,120 @@ index 9194e2d..97b4cbb 100644
  
  # AsRtld settings
  #------------------------
+diff --git a/misc/mk/common.mk b/misc/mk/common.mk
+index 33ecbf1..843ba62 100644
+--- a/misc/mk/common.mk
++++ b/misc/mk/common.mk
+@@ -47,7 +47,7 @@ CFLAGS	+=	$(INCLUDE) -D__SWITCH__ -D__RTLD_6XX__
+ 
+ CFLAGS	+= $(EXL_CFLAGS) -I"$(DEVKITPRO)/libnx/include" -I$(ROOT_SOURCE) $(addprefix -I,$(MODULES))
+ 
+-CXXFLAGS	:= $(CFLAGS) $(EXL_CXXFLAGS) -fno-rtti -fno-exceptions -fno-asynchronous-unwind-tables -fno-unwind-tables -std=gnu++23
++CXXFLAGS	:= $(CFLAGS) $(EXL_CXXFLAGS) -fno-rtti -fno-exceptions -funwind-tables -fasynchronous-unwind-tables -std=gnu++23
+ 
+ ASFLAGS	:=	-g $(ARCH)
+ LDFLAGS	:=  -specs=$(SPECS_PATH)/$(SPECS_NAME) -g $(ARCH) -Wl,-Map,$(notdir $*.map) -nostartfiles
+diff --git a/misc/specs/module.specs b/misc/specs/module.specs
+index 85c021f..60fb7a6 100644
+--- a/misc/specs/module.specs
++++ b/misc/specs/module.specs
+@@ -1,7 +1,7 @@
+ %rename link                old_link
+ 
+ *link:
+-%(old_link) -T ../misc/link.ld --shared --export-dynamic -z nodynamic-undefined-weak --gc-sections --build-id=sha1 --nx-module-name -init=exl_module_init --exclude-libs=ALL
++%(old_link) -T ../misc/link.ld --shared --export-dynamic -z nodynamic-undefined-weak --gc-sections --build-id=sha1 --nx-module-name --eh-frame-hdr -init=exl_module_init --exclude-libs=ALL
+ 
+ *startfile:
+ crti%O%s crtbegin%O%s
+\ No newline at end of file
+diff --git a/source/lib/hook/trampoline.hpp b/source/lib/hook/trampoline.hpp
+index 7da67a8..cf46422 100644
+--- a/source/lib/hook/trampoline.hpp
++++ b/source/lib/hook/trampoline.hpp
+@@ -7,6 +7,12 @@
+ #define HOOK_DEFINE_TRAMPOLINE(name)                        \
+ struct name : public ::exl::hook::impl::TrampolineHook<name>
+ 
++#ifdef EXL_STATIC_HOOKS
++/* Static hooks: the build patched a branch to callback at main+offset and generated its trampoline; returns the
++   trampoline (the hook's Orig), after checking that main really branches to callback there. */
++extern "C" uintptr_t exl_static_hook(uintptr_t offset, uintptr_t callback);
++#endif
++
+ namespace exl::hook::impl {
+ 
+     template<typename Derived>
+@@ -34,7 +40,11 @@ namespace exl::hook::impl {
+         static ALWAYS_INLINE void InstallAtOffset(ptrdiff_t address) {
+             _HOOK_STATIC_CALLBACK_ASSERT();
+ 
++            #ifdef EXL_STATIC_HOOKS
++            OrigRef() = reinterpret_cast<CallbackFuncPtr<>>(exl_static_hook(address, reinterpret_cast<uintptr_t>(&Derived::Callback)));
++            #else
+             OrigRef() = hook::Hook(util::modules::GetTargetStart() + address, Derived::Callback, true);
++            #endif
+         }
+ 
+         template<typename T>
+diff --git a/source/lib/init/init.cpp b/source/lib/init/init.cpp
+index b875a41..9dbbda3 100644
+--- a/source/lib/init/init.cpp
++++ b/source/lib/init/init.cpp
+@@ -84,6 +84,12 @@ extern "C" void exl_init() {
+     exl::util::impl::InitSocType();
+     #endif
+ 
++    #ifdef EXL_STATIC_HOOKS
++    /* Static hooks (peanuts-native and other hosts whose code is read-only once loaded): main was patched before
++       loading (exefs_patches) and every hook's trampoline is in this module's text, so nothing here maps memory,
++       inspects the layout or writes code. The main module's base comes from a relocation (exl_static_main_base). */
++    exl::util::impl::InitVersion();
++    #else
+     Logging.Log(EXL_LOG_PREFIX "Inspecting memory layout...");
+     exl::util::impl::InitMemLayout();
+     virtmemSetup();
+@@ -91,4 +97,5 @@ extern "C" void exl_init() {
+     exl::patch::impl::InitPatcherImpl();
+     exl::util::impl::InitVersion();
+     exl::reloc::impl::Initialize();
++    #endif
+ }
+\ No newline at end of file
+diff --git a/source/lib/util/modules.hpp b/source/lib/util/modules.hpp
+index 4ee8edd..1836f8d 100644
+--- a/source/lib/util/modules.hpp
++++ b/source/lib/util/modules.hpp
+@@ -9,9 +9,16 @@ namespace exl::util::modules {
+         return GetSelfModuleInfo().m_Total.m_Start;
+     }
+     
++    #ifdef EXL_STATIC_HOOKS
++    extern "C" uintptr_t exl_static_main_base();
++    inline uintptr_t GetTargetOffset(uintptr_t offset) {
++        return exl_static_main_base() + offset;
++    }
++    #else
+     inline uintptr_t GetTargetOffset(uintptr_t offset) {
+         return GetMainModuleInfo().m_Total.m_Start + offset;
+     }
++    #endif
+ 
+     inline uintptr_t GetTargetStart() {
+         return GetTargetOffset(0);
+diff --git a/source/program/setting.hpp b/source/program/setting.hpp
+index 3e96c21..662fdbc 100644
+--- a/source/program/setting.hpp
++++ b/source/program/setting.hpp
+@@ -16,7 +16,7 @@ namespace exl::setting {
+     constexpr size_t HeapSize = 0x5000;
+ 
+     /* How large the JIT area will be for hooks. */
+-    constexpr size_t JitSize = 0x1000;
++    constexpr size_t JitSize = 0x4000;
+ 
+     /* How large the area will be inline hook pool. */
+     constexpr size_t InlinePoolSize = 0x1000;
 diff --git a/source/rtld.hpp b/source/rtld.hpp
 index 42ff1b9..8b4d5b7 100644
 --- a/source/rtld.hpp
