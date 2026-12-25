@@ -181,7 +181,8 @@ Optional: a fixed room in `sd:/letssing/duo.ini` (`server=<IP>`, `port=47900`, `
 
 ## Install / remove
 
-1. Download `letssing2026_saltar_intro_v6.zip` from [Releases](../../releases).
+1. Download the Switch 1 zip (`…_switch1_atmosphere.zip`) of the latest version from [Releases](../../releases/latest).
+   For the Switch 2 use `…_switch2_nx2flow.zip` and follow the table in the release notes.
 2. Unzip it to the root of the SD card. You get these two files:
    ```
    sd:/atmosphere/contents/0100EE4020D18000/exefs/subsdk9

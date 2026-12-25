@@ -181,7 +181,8 @@ Opcional: una sala fija en `sd:/letssing/duo.ini` (`server=<IP>`, `port=47900`, 
 
 ## Instalar / quitar
 
-1. Descarga `letssing2026_saltar_intro_v6.zip` de [Releases](../../releases).
+1. Descarga el zip de Switch 1 (`…_switch1_atmosphere.zip`) de la última versión desde [Releases](../../releases/latest).
+   Para la Switch 2 usa `…_switch2_nx2flow.zip` y sigue la tabla de las notas de la versión.
 2. Descomprímelo en la raíz de la SD. Quedan estos dos archivos:
    ```
    sd:/atmosphere/contents/0100EE4020D18000/exefs/subsdk9
