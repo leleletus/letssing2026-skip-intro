@@ -1,3 +1,5 @@
+[English version](README.md)
+
 # Let's Sing 2026: canción aleatoria, saltar el intro y saltar el final
 
 Mod para **Let's Sing 2026** (Nintendo Switch, Atmosphère). Añade tres cosas al juego, todas con **ZL y ZR**, sube
@@ -337,17 +339,3 @@ Minecraft).
 
 
 GPL-2.0, igual que exlaunch, en el que se basa (ver `LICENSE`).
-
----
-
-**English.** Let's Sing 2026 (Switch, Atmosphère) mod, all with ZL/ZR. **Random song:** in the song list, press ZL
-and ZR together to start a random song as if it had been chosen with A; B comes back to the list and ZL+ZR gives
-another one. It is taken from the row the cursor is in when the list is ordered by Recommended, Language, Year,
-Theme or Genre, and from the whole list in Title, Artist and Favorites. **Skip the intro:** press ZR/ZL (SL/SR on a
-single Joy-Con) during a song's intro to jump to 3 s before the first note (only when more than 3.5 s are left).
-**Skip the end:** hold ZL or ZR for 1.5 s after the last note to jump to 1 s before the end (results and score as
-usual). **Up to 4 USB microphones:** the game alone takes 2. A SingStar adapter with two microphones counts as one,
-because the console mixes both inputs. Classic and Feat modes; never online
-(Fest) or Career. **Only for update v131072 (version 0.2.0), build ID `1C344DD17322D4FA3E8F50063340C7D0`**. Install:
-unzip the release to the root of the SD card. Remove: delete `atmosphere/contents/0100EE4020D18000`. Build:
-`./build.sh` (devkitPro). GPL-2.0.
